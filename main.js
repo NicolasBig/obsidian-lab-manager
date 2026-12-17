@@ -864,7 +864,12 @@ class VueLab extends ItemView {
     const cherche = !!this.recherche.trim() || !!this.dates, arbre = ajouterVides(rangement(trouves), r.vides); // empty containers stay visible: results can be dragged into them
     // While searching, the matches are outlined in the drawing and listed under it.
     this.trouves = cherche ? new Set(trouves.map((n) => n.chemin)) : null;
-    if (cherche && !trouves.length) { z.createDiv({ cls: 'labm-discret', text: 'Nothing matches.' }); return; }
+    // Ticked items stay listed after Clear or another search, to be dragged to a place found on the map.
+    this.coches ??= new Set();
+    const cochees = toutes.filter((n) => this.coches.has(n.chemin));
+    this.coches = new Set(cochees.map((n) => n.chemin)); // a deleted note leaves the selection
+    const listees = cherche ? [...cochees.filter((n) => !this.trouves.has(n.chemin)), ...trouves] : cochees;
+    if (cherche && !trouves.length) { z.createDiv({ cls: 'labm-discret', text: 'Nothing matches.' }); if (listees.length) this.dessinerResultats(z, listees, cherche); return; }
     // Storage units: those of the notes, plus those set up with no item yet (except during a search).
     const noms = new Set([...arbre.keys(), ...(cherche ? [] : Object.keys(r.meubles || {}))]);
     // The room: one frame per zone, units in their order; units are dragged by their title.
@@ -911,15 +916,18 @@ class VueLab extends ItemView {
       if (!cherche && zone === null) rangee.createEl('button', { text: '+ Storage unit', cls: 'labm-ajout' }).onclick = () => this.configurerMeuble(null);
     }
     if (!cherche) plan.createEl('button', { text: '+ Zone', cls: 'labm-ajout' }).onclick = () => this.configurerZone(null);
-    if (cherche) this.dessinerResultats(z, trouves);
-    else if (!this.choix) z.createDiv({ cls: 'labm-discret', text: 'Click a box to see its map.' });
+    if (listees.length) this.dessinerResultats(z, listees, cherche);
+    if (!cherche && !this.choix) z.createDiv({ cls: 'labm-discret', text: 'Click a box to see its map.' });
   }
 
   // List of the matches: where each one is; a click on the place opens its box under its zone.
-  dessinerResultats(el, trouves) {
+  dessinerResultats(el, trouves, cherche = true) {
     const lignes = lieuxTrouves(trouves);
     this.coches ??= new Set();
-    el.createEl('h4', { text: `${lignes.length} result${lignes.length > 1 ? 's' : ''}${this.coches.size ? ` · ${this.coches.size} ticked: drag any row to move them together` : ''}` });
+    const tete4 = el.createDiv('labm-resultats-tete');
+    tete4.createEl('h4', { text: cherche ? `${lignes.length} result${lignes.length > 1 ? 's' : ''}${this.coches.size ? ` · ${this.coches.size} ticked: drag any row to move them together` : ''}`
+      : `${this.coches.size} ticked: drag any row onto a box, a free place or a level` });
+    if (this.coches.size) tete4.createEl('button', { text: 'Unselect all' }).onclick = () => { this.coches.clear(); this.dessinerArbre(); };
     const t = el.createEl('table', { cls: 'labm-table labm-resultats' });
     const tete = t.createEl('tr');
     // Ticked rows travel together: dragging one of them drags the whole group.

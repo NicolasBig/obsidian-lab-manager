@@ -348,3 +348,4 @@
 /* To reorder: one row per type, the arrow shows the others */
 .labm-groupe { cursor: pointer; white-space: nowrap; font-size: var(--font-ui-smaller); color: var(--text-normal); }
 .labm-table-commandes tr.labm-cache { display: none; }
+.labm-resultats-tete { display: flex; align-items: center; gap: .8em; }
