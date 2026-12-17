@@ -488,7 +488,7 @@ const importsPour = (type, fichiers) => fichiers.filter((f) => /^import\b/i.test
 // ----- Import of a table (CSV or Excel) into notes of one Type -----
 // CSV: the separator is the one (; , or tab) found most in the first line; quotes as in Excel.
 function lireCsv(texte) {
-  texte = texte.replace(/^﻿/, '');
+  texte = texte.replace(/^\uFEFF/, '');
   const premiere = texte.split(/\r?\n/)[0];
   const sep = [';', '\t', ','].sort((a, b) => premiere.split(b).length - premiere.split(a).length)[0];
   const lignes = [[]]; let c = '', guill = false;
@@ -1658,15 +1658,24 @@ class VueAccueil extends ItemView {
       const bc = tr.createEl('td').createEl('button', { cls: 'clickable-icon', attr: { 'aria-label': 'Copy this order' } }); setIcon?.(bc, 'copy');
       bc.onclick = () => exporter([n]);
     }
-    for (const { n, niv, per } of suggestions) {
+    // Grouped by type: the first of each type stays visible, its arrow shows the others.
+    this.groupesOuverts ??= new Set();
+    const parType = new Map();
+    for (const x of suggestions) { const ty = liste_(x.n.fm[P.type]) || '?'; if (!parType.has(ty)) parType.set(ty, []); parType.get(ty).push(x); }
+    for (const [ty, groupe] of [...parType].sort((a, b) => ordreNaturel(a[0], b[0]))) groupe.forEach(({ n, niv, per }, i) => {
       const tr = t.createEl('tr', { cls: 'labm-suggestion' });
-      tr.createEl('td');
+      const t0 = tr.createEl('td');
+      const ouvert = this.groupesOuverts.has(ty);
+      if (i === 0) {
+        const fl = t0.createSpan({ cls: 'labm-groupe', text: groupe.length > 1 ? `${ouvert ? '▼' : '▶'} ${ty} (${groupe.length})` : ty });
+        if (groupe.length > 1) fl.onclick = () => { ouvert ? this.groupesOuverts.delete(ty) : this.groupesOuverts.add(ty); this.dessiner(); };
+      } else if (!ouvert) tr.addClass('labm-cache');
       const td = tr.createEl('td');
       const a = td.createEl('a', { text: n.nom }); a.onclick = () => this.app.workspace.getLeaf('tab').openFile(n.fichier);
       td.createSpan({ cls: 'labm-pourquoi', text: [niv != null && niv < 20 ? `stock ${niv} %` : '', per === 'expired' ? 'expired' : ''].filter(Boolean).join(', ') });
       for (const v of [liste_(n.fm.Origin), liste_(n.fm.Reference), '', '', '', '']) tr.createEl('td', { text: String(v) });
       tr.createEl('td').createEl('button', { text: 'Request' }).onclick = () => pl.commander(n);
-    }
+    });
     if (!demandes.length && !envoyees.length && !suggestions.length) cmd.createDiv({ cls: 'labm-discret', text: 'No request and nothing to suggest.' });
 
     // The latest events, five per column, from Obsidian's memory.

@@ -16,7 +16,7 @@ Each lab item (antibody, plasmid, primer, reagent, cell stock…) is a note with
 | `Level` | Shelf or rack of the unit |
 | `Box` | Box on that level |
 | `Position` | Place in the box: `B3`, or a number counted row by row. With no position, tubes fill the free places by `Number` |
-| `Stock level` | 0 to 100 %. Under 20 %, the item is suggested for ordering |
+| `Stock level` | 0 to 100 %. Under 20 %, the item is suggested for ordering. On the home page, suggestions are grouped by type: the first one shows, and its arrow lists the others |
 | `Opened`, `Expiry date` | Dates. An expired item is suggested for ordering |
 
 Any other property is shown and searched, but not needed. Bases can read the same properties.
