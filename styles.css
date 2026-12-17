@@ -345,3 +345,6 @@
 .labm-import-table th:hover { background: var(--background-modifier-hover); }
 .labm-import-table th.is-linked { background: hsla(var(--interactive-accent-hsl), 0.25); }
 .labm-import-liens td { color: var(--text-accent); font-weight: var(--font-semibold); background: var(--background-primary-alt); }
+/* To reorder: one row per type, the arrow shows the others */
+.labm-groupe { cursor: pointer; white-space: nowrap; font-size: var(--font-ui-smaller); color: var(--text-normal); }
+.labm-table-commandes tr.labm-cache { display: none; }
