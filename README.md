@@ -29,7 +29,7 @@ On a vault with no item yet, the home page explains this convention and offers *
 
 - The home page has a search field to locate a sample: a click on a result opens its box with the tube outlined. Below it are tiles for the storage map, new items and the Bases of the vault (add one with "+", right-click one to change its icon or remove it), then the orders and the last items created, changed or ordered. Right-click the logo to change it.
 - The storage map draws each storage unit by type (−20 °C, −80 °C, fridge, fridge-freezer, liquid nitrogen, shelf, hood) with its shelves, its boxes and the number of items in each. Units can be grouped by room. A click on a box shows its grid (cryo box, cooling block, plate, or a size of your own). Drag a tube to a free place, to another box or to a shelf, or drag a whole box to another shelf. Every move can be undone.
-- The search looks in the name, number, tags and storage properties of each item. Typing `#` suggests tags.
+- The search looks in the name, number, tags and storage properties of each item. Typing `#` suggests tags. Ticked results stay listed under the map after Clear or another search, so a new product can be found first and then dragged to its place; **Unselect all** empties the list.
 - **New item from template** opens a form built from the template's properties, with the values already used in the vault as suggestions and the next free number.
 - **Import a table (CSV or Excel)**, offered by New item and by its own command, creates one note per row. See below.
 - **Store the active note** opens a form for `Storage`, `Level`, `Box` and `Position`.
