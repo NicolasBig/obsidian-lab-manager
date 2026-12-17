@@ -1,0 +1,347 @@
+/* Lab manager — colours from the Obsidian theme variables, light and dark. */
+.labm-barre { display: flex; gap: .5em; flex-wrap: wrap; align-items: center; margin-bottom: .8em; }
+.labm-barre input[type=search] { flex: 1; min-width: 14em; }
+.labm-discret { color: var(--text-faint); }
+.labm details > summary { cursor: pointer; padding: .2em 0; }
+.labm-meuble > summary { font-weight: var(--font-semibold); }
+.labm-etage, .labm-boite { margin-left: 1.2em; }
+.labm-table { border-collapse: collapse; width: 100%; font-size: var(--font-ui-small); margin: .2em 0 .6em; }
+.labm-table td { border-bottom: 1px solid var(--background-modifier-border); padding: .2em .5em; }
+.labm-pos { color: var(--text-muted); width: 3em; }
+.labm-grille { display: grid; gap: 2px; max-width: 40em; margin: .3em 0 .6em; }
+.labm-entete { text-align: center; color: var(--text-muted); font-size: var(--font-ui-smaller); align-self: center; }
+.labm-case { aspect-ratio: 1; border: 1px solid var(--background-modifier-border); border-radius: 50%;
+  display: flex; align-items: center; justify-content: center; overflow: hidden; font-size: .6em; text-align: center; }
+.labm-plein { background: var(--interactive-accent); color: var(--text-on-accent); cursor: pointer; }
+.labm-deduit { background: transparent; color: var(--text-normal); border: 2px dashed var(--interactive-accent); }
+
+/* Drawn storage units: one rectangle per unit, one compartment per part, one shelf per level. */
+.labm-meubles { display: flex; flex-wrap: wrap; gap: 1em; align-items: flex-start; margin-bottom: 1em; }
+.labm-app { width: 15em; border: 3px solid var(--background-modifier-border); border-radius: 10px; padding: .4em; background: var(--background-secondary); }
+.labm-app-tete { display: flex; justify-content: space-between; align-items: center; }
+.labm-app-nom { font-weight: var(--font-bold); }
+.labm-app-tete button { padding: 0 .4em; height: auto; }
+.labm-partie { border: 2px solid var(--background-modifier-border); border-radius: 6px; margin-top: .4em; padding: .3em; }
+.labm-partie-titre { font-size: var(--font-ui-smaller); color: var(--text-muted); margin-bottom: .2em; }
+.labm-corps { display: flex; gap: .3em; }
+.labm-etageres { flex: 1; display: flex; flex-direction: column; gap: 3px; }
+.labm-porte { width: 4.5em; display: flex; flex-direction: column; gap: 3px; border-left: 3px double var(--background-modifier-border); padding-left: .3em; }
+.labm-etagere { border-bottom: 2px solid var(--background-modifier-border); padding: .2em 0 .3em; min-height: 2em; }
+.labm-etagere-nom { font-size: var(--font-ui-smaller); color: var(--text-faint); }
+.labm-puce { font-size: var(--font-ui-smaller); padding: 0 .4em; height: auto; margin: 2px; }
+/* One border colour per temperature. */
+.labm-type-freezer-20 { border-color: rgba(var(--color-blue-rgb), .7); }
+.labm-type-freezer-80 { border-color: rgba(var(--color-purple-rgb), .8); }
+.labm-type-fridge { border-color: rgba(var(--color-cyan-rgb), .7); }
+.labm-type-combi { border-color: rgba(var(--color-cyan-rgb), .7); }
+.labm-type-combi .labm-partie + .labm-partie { border-color: rgba(var(--color-blue-rgb), .7); }
+.labm-type-azote { border-color: rgba(var(--color-pink-rgb), .7); border-radius: 50% 50% 10px 10px / 18% 18% 10px 10px; }
+.labm-panneau { border-top: 1px solid var(--background-modifier-border); padding-top: .6em; }
+.labm-ajout { align-self: center; }
+/* Hovering a shelf outlines it. */
+.labm-etagere { border-radius: 4px; transition: box-shadow .12s, background-color .12s; }
+.labm-etagere:hover { box-shadow: 0 0 0 2px var(--interactive-accent); background: var(--background-modifier-hover); }
+.labm-etagere:hover .labm-etagere-nom { color: var(--text-accent); }
+/* The unit: a rounded rectangle, clearly visible, like the front of an appliance. */
+.labm .labm-app { border-width: 3px; border-style: solid; border-radius: 16px; padding: .6em; min-height: 12em;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, .15); }
+.labm .labm-partie { border-radius: 10px; }
+/* Bigger tubes: readable number, name on two lines at most. */
+.labm .labm-grille { max-width: none; gap: 4px; }
+.labm .labm-case { border-radius: 12px; font-size: var(--font-ui-smaller); padding: 3px; flex-direction: column; line-height: 1.15; }
+.labm .labm-num { font-weight: var(--font-bold); font-size: 1.15em; }
+.labm .labm-nom { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; word-break: break-word; }
+/* Drag and drop: the hovered target is highlighted. */
+.labm [draggable=true] { cursor: grab; }
+.labm .labm-cible { outline: 3px dashed var(--interactive-accent); outline-offset: 2px; background: var(--background-modifier-hover); }
+/* Tubes seen from above: a round cap with its number; the hovered tube's card beside it. */
+.labm .labm-cote { display: flex; gap: 1em; align-items: flex-start; flex-wrap: wrap; }
+.labm .labm-grille { flex: 0 0 auto; }
+.labm .labm-case { border-radius: 50%; aspect-ratio: 1; padding: 2px; overflow: hidden; justify-content: center; }
+.labm .labm-plein .labm-num { font-size: 1.25em; }
+.labm .labm-nom { -webkit-line-clamp: 1; font-size: .75em; max-width: 100%; text-overflow: ellipsis; opacity: .85; }
+.labm .labm-plein:hover { box-shadow: 0 0 0 3px var(--text-accent); }
+.labm .labm-fiche { flex: 1 1 16em; min-width: 14em; position: sticky; top: 0; border: 1px solid var(--background-modifier-border); border-radius: 10px; padding: .5em .7em; }
+.labm .labm-fiche h5 { margin: 0 0 .2em; }
+.labm .labm-fiche td:first-child { white-space: nowrap; padding-right: .6em; }
+
+/* Entry windows: same look as the lab's "Sciences Modal Forms" plugin (copied from its styles.css). */
+.labm-form { width: min(640px, 92vw); }
+.labm-form .mfl-title { margin: 0 0 0.5em 0; font-size: 2em; font-weight: 700; }
+
+.labm-form .setting-item-info { flex: 0 1 38%; }
+.labm-form .setting-item-control { flex: 1 1 62%; }
+.labm-form .setting-item-control select,
+.labm-form .setting-item-control input[type="text"],
+.labm-form .setting-item-control input[type="number"],
+.labm-form .setting-item-control input[type="date"],
+.labm-form .setting-item-control input[type="time"],
+.labm-form .setting-item-control textarea { width: 100%; }
+.labm-form .setting-item-control textarea { min-height: 5em; resize: vertical; }
+
+/* required field left empty */
+.labm-form .mfl-invalid input,
+.labm-form .mfl-invalid select,
+.labm-form .mfl-invalid textarea { border-color: var(--text-error); }
+
+/* multiselect: input on top, chips underneath */
+.labm-form .mfl-multi { flex-direction: column; align-items: stretch; gap: 10px; }
+.labm-form .mfl-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.labm-form .mfl-chips:empty { display: none; }
+.labm-form .mfl-chip {
+  display: inline-flex; align-items: center; gap: 8px;
+  padding: 4px 6px 4px 12px;
+  border: 1px solid var(--background-modifier-border);
+  border-radius: 999px;
+  background: var(--background-primary);
+}
+.labm-form .mfl-chip-x {
+  cursor: pointer; color: var(--text-error);
+  padding: 0 4px; line-height: 1; font-size: 1.1em;
+  background: none; border: none; box-shadow: none; height: auto;
+}
+.labm-form .mfl-chip-x:hover { opacity: 0.7; }
+
+.labm-form .mfl-buttons { border-top: none; }
+
+/* Settings gear of a storage unit: same drawing and stroke as in Plasmidian. */
+.labm .labm-reglage { display: inline-flex; align-items: center; padding: 2px 4px; }
+.labm .labm-reglage svg { width: 16px; height: 16px; stroke: currentColor; fill: none; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
+
+/* Room layout: each zone is a dashed frame; units are dragged by their title bar. */
+.labm .labm-plan { display: flex; flex-direction: column; gap: 1em; margin-bottom: 1em; }
+.labm .labm-zone { border: 2px dashed var(--background-modifier-border); border-radius: 14px; padding: .5em .7em; }
+.labm .labm-zone-libre { border-style: dotted; }
+.labm .labm-zone-tete { display: flex; align-items: center; gap: .4em; margin-bottom: .4em; }
+.labm .labm-zone-nom { font-weight: var(--font-bold); color: var(--text-muted); }
+.labm .labm-zone .labm-meubles { min-height: 4em; margin-bottom: 0; }
+.labm .labm-app-tete[draggable=true] { cursor: grab; }
+.labm .labm-plan > .labm-ajout { align-self: flex-start; }
+
+/* Search: zones, shelves, boxes and tubes that match are outlined; results listed under the drawing. */
+.labm .labm-zone.labm-trouve { border-color: var(--interactive-accent); }
+.labm .labm-etagere.labm-trouve { box-shadow: inset 3px 0 0 var(--interactive-accent); }
+.labm .labm-puce.labm-trouve { outline: 2px solid var(--interactive-accent); outline-offset: 1px; }
+.labm .labm-case.labm-trouve { box-shadow: 0 0 0 3px var(--text-accent); }
+.labm .labm-zone .labm-panneau { margin-top: .6em; }
+.labm .labm-resultats th { text-align: left; color: var(--text-muted); font-weight: var(--font-semibold); }
+.labm .labm-tag { margin: 0 3px 2px 0; display: inline-block; }
+.labm .labm-tag.labm-trouve { outline: 2px solid var(--interactive-accent); }
+
+/* Stock level: gauge to drag in the card, small bar in the results (red under 20 %). */
+.labm .labm-jauge { display: flex; align-items: center; gap: .5em; margin: .3em 0 .5em; }
+.labm .labm-jauge input[type=range] { flex: 1; }
+.labm .labm-jauge input.labm-vide { opacity: .4; }
+.labm progress { width: 5em; vertical-align: middle; accent-color: var(--interactive-accent); }
+.labm progress.labm-bas { accent-color: var(--color-red); }
+
+/* Stock level sliders (card and forms): red at 20 % and below, yellow in the middle, green from 80 %. */
+.labm .labm-jauge input[type=range],
+.labm-form input[type=range] {
+  -webkit-appearance: none; appearance: none; height: 8px; border-radius: 4px;
+  background: linear-gradient(to right, #d93025 0%, #d93025 20%, #f29900 35%, #f9d71c 50%, #8bc34a 65%, #1e8e3e 80%, #1e8e3e 100%);
+}
+.labm .labm-jauge input[type=range]::-webkit-slider-runnable-track,
+.labm-form input[type=range]::-webkit-slider-runnable-track { background: transparent; }
+.labm .labm-jauge .labm-bas { color: #d93025; font-weight: var(--font-bold); }
+.labm .labm-jauge .labm-moyen { color: #e8a200; font-weight: var(--font-bold); }
+.labm .labm-jauge .labm-haut { color: #1e8e3e; font-weight: var(--font-bold); }
+/* Stock level not set: grey gauge and grey text, until the slider is moved. */
+.labm .labm-jauge input[type=range].labm-vide { background: var(--background-modifier-border); opacity: 1; }
+.labm .labm-jauge input.labm-vide + .labm-pos { color: var(--text-faint); }
+
+/* Storage units coloured by temperature category (one colour per category, evenly spaced):
+   RT grey, 4 °C cyan, −20 °C blue, −80 °C indigo, −196 °C night violet.
+   The border takes the colour; the body takes it lightly (about 12 %) as background. */
+.labm .labm-type-etagere, .labm .labm-type-hotte { --labm-c: #9e9e9e; }
+.labm .labm-type-fridge { --labm-c: #4fc3d9; }
+.labm .labm-type-freezer-20 { --labm-c: #2f7fd8; }
+.labm .labm-type-freezer-80 { --labm-c: #4b3fb8; }
+.labm .labm-type-azote { --labm-c: #2b1055; }
+.labm .labm-type-combi { --labm-c: #4fc3d9; } /* fridge on top… */
+.labm .labm-type-combi .labm-partie + .labm-partie { --labm-c: #2f7fd8; } /* …freezer below */
+.labm .labm-app[class*="labm-type-"] {
+  border-color: var(--labm-c);
+  background: color-mix(in srgb, var(--labm-c) 12%, var(--background-primary));
+}
+.labm .labm-app[class*="labm-type-"] .labm-partie {
+  border-color: color-mix(in srgb, var(--labm-c) 60%, transparent);
+  background: color-mix(in srgb, var(--labm-c) 10%, transparent);
+}
+/* Only the temperature compartments are tinted; the unit around them stays a neutral grey. */
+.labm .labm-app[class*="labm-type-"] { background: var(--background-secondary); }
+.labm .labm-app[class*="labm-type-"] .labm-partie { background: color-mix(in srgb, var(--labm-c) 18%, var(--background-primary)); }
+/* Text inside the units in the normal text colour, readable on the tints. */
+.labm .labm-app .labm-discret,
+.labm .labm-app .labm-partie-titre,
+.labm .labm-app .labm-etagere-nom { color: var(--text-normal); }
+.labm .labm-app .labm-partie-titre { font-weight: var(--font-semibold); }
+/* Box chips take the colour of their unit's border, with a text colour readable on it. */
+.labm .labm-type-etagere, .labm .labm-type-hotte, .labm .labm-type-fridge, .labm .labm-type-combi { --labm-t: #111; }
+.labm .labm-type-freezer-20, .labm .labm-type-freezer-80, .labm .labm-type-azote,
+.labm .labm-type-combi .labm-partie + .labm-partie { --labm-t: #fff; }
+.labm .labm-app .labm-puce { background: var(--labm-c); color: var(--labm-t); border: none; box-shadow: none; }
+.labm .labm-app .labm-puce:hover { filter: brightness(1.12); }
+.labm .labm-app .labm-puce.mod-cta { outline: 3px solid var(--interactive-accent); outline-offset: 1px; }
+/* Level names on the tinted compartments: pure black on a light theme, pure white on a dark one
+   (the tint is a light veil over the theme background, so the theme decides the better contrast). */
+.theme-light .labm .labm-app .labm-etagere-nom,
+.theme-light .labm .labm-app .labm-partie-titre { color: #000; }
+.theme-dark .labm .labm-app .labm-etagere-nom,
+.theme-dark .labm .labm-app .labm-partie-titre { color: #fff; }
+.labm .labm-app .labm-etagere-nom { font-weight: var(--font-semibold); }
+
+/* Freezer shapes.
+   Upright: a tall unit, levels stacked as long horizontal racks.
+   Chest: a wide, low unit opened from the top (thick lid line); its racks stand side by side. */
+.labm .labm-app.labm-vertical.labm-type-freezer-20,
+.labm .labm-app.labm-vertical.labm-type-freezer-80 { width: 15em; }
+.labm .labm-app.labm-vertical .labm-etagere { min-height: 2.6em; }
+.labm .labm-app.labm-horizontal { width: 30em; border-top-width: 8px; border-radius: 6px 6px 12px 12px; }
+.labm .labm-app.labm-horizontal .labm-etageres { flex-direction: row; gap: 4px; }
+.labm .labm-app.labm-horizontal .labm-etagere {
+  flex: 1 1 0; min-width: 5em; min-height: 9em; border-bottom: none;
+  border: 2px solid color-mix(in srgb, var(--labm-c) 60%, transparent); border-radius: 4px;
+  display: flex; flex-direction: column; align-items: stretch; padding: .2em;
+}
+.labm .labm-app.labm-horizontal .labm-puce { white-space: normal; text-align: left; }
+
+/* Columns of racks ("-" in the level list): side by side, each one a stack; the unit widens. */
+.labm .labm-app:has(.labm-colonne) { width: auto; min-width: 15em; }
+.labm .labm-corps:has(.labm-colonne) { gap: 6px; }
+.labm .labm-colonne { flex: 1 1 0; min-width: 6.5em; border-left: 2px solid color-mix(in srgb, var(--labm-c) 60%, transparent); padding-left: 4px; }
+.labm .labm-colonne:first-child { border-left: none; padding-left: 0; }
+.labm .labm-colonne-titre { font-size: var(--font-ui-smaller); font-weight: var(--font-bold); text-align: center; }
+
+/* Rack grid (columns of slots, one box per slot, e.g. A1…D4): compact cells that stay inside the unit. */
+.labm .labm-app.labm-app:has(.labm-colonne) { width: auto; max-width: 100%; }
+.labm .labm-app .labm-colonne { min-width: 0; flex: 1 1 4.5em; max-width: 9em; }
+.labm .labm-app .labm-colonne .labm-etagere { min-height: 0; padding: 1px 2px; display: flex; align-items: center; gap: 2px; overflow: hidden; }
+.labm .labm-app .labm-colonne .labm-etagere-nom { font-size: var(--font-ui-smaller); flex: none; }
+.labm .labm-app .labm-colonne .labm-puce {
+  margin: 0; padding: 0 .3em; font-size: .7em; min-width: 0; flex: 1 1 auto;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+/* Wider −80 °C uprights, chests half as wide as before; −20 °C uprights keep the fridge width (15em). */
+.labm .labm-app.labm-vertical.labm-type-freezer-80 { width: 22em; }
+.labm .labm-app.labm-vertical.labm-app:has(.labm-colonne) { width: auto; min-width: 22em; }
+.labm .labm-app.labm-horizontal,
+.labm .labm-app.labm-horizontal.labm-app:has(.labm-colonne) { width: 15em; min-width: 0; }
+.labm .labm-app.labm-horizontal .labm-etagere { min-width: 0; }
+/* Rack slots and chest racks: the box name wraps instead of being cut, so it stays readable. */
+.labm .labm-app .labm-colonne .labm-etagere { align-items: flex-start; }
+.labm .labm-app .labm-colonne .labm-puce,
+.labm .labm-app.labm-horizontal .labm-puce {
+  white-space: normal; overflow-wrap: anywhere; text-overflow: clip;
+  line-height: 1.15; padding: 1px .3em; text-align: left; flex: 1 1 0; min-width: 0;
+}
+.labm .labm-resultats td.labm-num { text-align: right; font-variant-numeric: tabular-nums; font-weight: var(--font-semibold); }
+/* "+" on each level: new empty box or rack; shown on hover. */
+.labm .labm-plus { float: right; padding: 0 .35em; height: auto; font-size: var(--font-ui-smaller); line-height: 1.2; opacity: 0; box-shadow: none; }
+.labm .labm-etagere:hover > .labm-plus, .labm .labm-plus:focus { opacity: 1; }
+.labm .labm-resultats tr[draggable=true] { cursor: grab; }
+.labm .labm-retirer { padding: 0 .3em; height: auto; font-size: var(--font-ui-smaller); line-height: 1.2; box-shadow: none; color: var(--text-error); margin-left: -2px; }
+/* Zones side by side when they fit (their order is set by dragging their title). */
+.labm .labm-plan { flex-direction: row; flex-wrap: wrap; align-items: flex-start; }
+.labm .labm-plan > .labm-zone { flex: 1 1 auto; max-width: 100%; }
+.labm .labm-zone-tete[draggable=true] { cursor: grab; }
+.labm .labm-resultats tr.labm-coche td { background: var(--background-modifier-hover); }
+.labm .labm-resultats input[type=checkbox] { margin: 0; cursor: pointer; }
+/* Box map right under its unit: a full-width line in the row of units. */
+.labm .labm-meubles > .labm-sous-meuble { flex: 0 0 100%; margin-top: 0; }
+/* Floor plan of a zone: the room picture with one marker per unit, placed in % of the picture. */
+.labm .labm-bouton-plan { margin-left: auto; font-size: var(--font-ui-smaller); }
+.labm .labm-carte-bloc { margin: .4em 0 .8em; }
+/* Block and full width: an SVG with only a viewBox has no size of its own and would shrink to nothing in an inline-block. */
+.labm .labm-carte { position: relative; display: block; width: 100%; max-width: 60em; border: 1px solid var(--background-modifier-border); border-radius: 6px; overflow: hidden; }
+.labm .labm-carte img { display: block; width: 100%; height: auto; user-select: none; }
+.labm .labm-repere { background: var(--labm-c, var(--interactive-accent)); color: var(--labm-t, #fff); border-radius: 999px; padding: .1em .6em; font-size: var(--font-ui-smaller); font-weight: var(--font-semibold); white-space: nowrap; cursor: grab; box-shadow: 0 1px 3px rgba(0,0,0,.35); display: inline-block; }
+.labm .labm-carte > .labm-repere { position: absolute; transform: translate(-50%, -50%); }
+.labm .labm-carte-reste { display: flex; flex-wrap: wrap; gap: .4em; align-items: center; margin-top: .4em; min-height: 2em; padding: .2em; border-radius: 6px; }
+.labm .labm-carte-reste.labm-cible { outline: 2px dashed var(--interactive-accent); }
+/* A unit reached from its marker in the floor plan flashes for a moment. */
+@keyframes labm-eclair { 0%, 100% { box-shadow: 0 0 0 0 transparent; } 30%, 70% { box-shadow: 0 0 0 4px var(--interactive-accent); } }
+.labm .labm-app.labm-eclair { animation: labm-eclair .8s ease-in-out 2; }
+/* Sort button of a zone and its list of types. */
+.labm .labm-bouton-tri { font-size: var(--font-ui-smaller); }
+.labm-tri-liste { display: flex; flex-direction: column; gap: .3em; margin: .6em 0; }
+.labm-tri-ligne { display: flex; align-items: center; gap: .4em; padding: .3em .5em; border-left: 6px solid var(--labm-c, var(--background-modifier-border)); background: var(--background-secondary); border-radius: 4px; }
+.labm-tri-nom { flex: 1; }
+/* Expiry: a corner on the tube (red = expired, orange = within 30 days), the date coloured in the results. */
+.labm .labm-case.labm-expired, .labm .labm-case.labm-soon { position: relative; }
+.labm .labm-case.labm-expired::after, .labm .labm-case.labm-soon::after { content: ''; position: absolute; top: 0; right: 0; border-style: solid; border-width: 0 .7em .7em 0; border-color: transparent var(--color-red) transparent transparent; }
+.labm .labm-case.labm-soon::after { border-right-color: var(--color-orange); }
+.labm .labm-date-expired { color: var(--color-red); font-weight: var(--font-semibold); }
+.labm .labm-date-soon { color: var(--color-orange); }
+.labm .labm-bouton-dates.labm-alerte { color: var(--color-red); }
+/* Undo button inside the notice. */
+.notice .labm-annuler { margin-left: .8em; }
+/* Lab home: tiles, Orders, latest events in three columns. */
+.labm-accueil { padding: 1.2em 1.6em; }
+.labm-accueil h2 { margin: 0 0 .6em; }
+.labm-tuiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(11em, 1fr)); gap: .7em; margin-bottom: 1.4em; }
+.labm-tuile { display: flex; flex-direction: column; align-items: flex-start; gap: .25em; height: auto; padding: .8em .9em; text-align: left; white-space: normal; border-radius: 10px; background: var(--background-secondary); border: 1px solid var(--background-modifier-border); box-shadow: none; cursor: pointer; transition: border-color .15s, transform .15s; }
+.labm-tuile:hover { border-color: var(--interactive-accent); transform: translateY(-1px); }
+.labm-tuile-icone { color: var(--text-muted); }
+.labm-tuile-action .labm-tuile-icone { color: var(--interactive-accent); }
+.labm-tuile-titre { font-weight: var(--font-semibold); color: var(--text-normal); }
+.labm-tuile-sous { font-size: var(--font-ui-smaller); color: var(--text-muted); }
+.labm-commandes { border: 1px solid var(--background-modifier-border); border-radius: 10px; padding: .6em 1em; margin-bottom: 1.4em; }
+.labm-commandes-tete { display: flex; align-items: center; gap: .5em; flex-wrap: wrap; }
+.labm-commandes-tete h3 { margin: 0 auto 0 0; }
+.labm-recents { display: grid; grid-template-columns: repeat(3, 1fr); gap: 1em; }
+.labm-recent { background: var(--background-secondary); border-radius: 10px; padding: .5em 1em; }
+.labm-recent h4 { margin: .3em 0; }
+.labm-recent ul { margin: 0; padding-left: 1.1em; }
+.labm-recent li { margin: .2em 0; }
+@media (max-width: 700px) { .labm-recents { grid-template-columns: 1fr; } }
+/* Orders: requests from lab members in normal text, suggestions in light grey. */
+.labm-table-commandes tr.labm-demande td { color: var(--text-normal); }
+.labm-table-commandes tr.labm-suggestion td, .labm-table-commandes tr.labm-suggestion a { color: var(--text-faint); }
+.labm-table-commandes tr.labm-suggestion:hover td, .labm-table-commandes tr.labm-suggestion:hover a { color: var(--text-muted); }
+.labm-commandes .labm-barre { margin-top: .5em; display: flex; gap: .5em; align-items: center; flex-wrap: wrap; }
+.labm-commandes .labm-barre > span { margin-right: auto; }
+.labm-tuile-icone svg { width: 22px; height: 22px; }
+.labm-recent-detail { display: flex; gap: .6em; font-size: var(--font-ui-smaller); }
+.labm-qui { color: var(--text-accent); }
+/* Lab home header: logo then title. Tiles being dragged and drop targets. */
+.labm-accueil-tete { display: flex; align-items: center; gap: 1em; margin-bottom: .8em; }
+.labm-accueil-tete h2 { margin: 0; }
+.labm-logo { max-height: 5em; max-width: 18em; object-fit: contain; cursor: pointer; }
+.labm-tuile.labm-glisse { opacity: .4; }
+.labm-tuile.labm-cible { border-color: var(--interactive-accent); box-shadow: -4px 0 0 var(--interactive-accent); }
+.labm-commandes .labm-export { margin: .4em 0 .6em; }
+/* An order already sent: ticked and faded. Why an item is suggested: small text after its name. */
+.labm-table-commandes tr.labm-envoyee td, .labm-table-commandes tr.labm-envoyee a { color: var(--text-muted); text-decoration: line-through; text-decoration-color: var(--text-faint); }
+.labm-table-commandes tr.labm-envoyee td:first-child, .labm-table-commandes tr.labm-envoyee td:last-child { text-decoration: none; }
+.labm-pourquoi { margin-left: .6em; font-size: var(--font-ui-smaller); color: var(--color-orange); }
+
+/* Tile icons from the vault's icon library (icons folder of the settings); an svg drawn in black turns light in the dark theme. */
+.labm-tuile-icone img.labm-icone-image { width: 22px; height: 22px; object-fit: contain; }
+.theme-dark .labm-tuile-icone img.labm-icone-svg { filter: invert(1); }
+.labm-tuile-plus { border-style: dashed; opacity: .7; }
+.labm-tuile-plus:hover { opacity: 1; }
+
+/* A tab brought to the front flashes in the accent colour of Obsidian, not in the yellow of text highlights. */
+.workspace-tab-header.is-flashing { background-color: hsla(var(--interactive-accent-hsl), 0.35) !important; mix-blend-mode: normal; }
+
+/* Locate a sample, between the logo and the tiles: the field, then the matches with their place. */
+.labm-localiser { margin: .2em 0 1em; }
+.labm-localiser input[type=search] { width: 100%; max-width: 40em; }
+.labm-localiser-res { list-style: none; padding: 0; margin: .4em 0 0; max-width: 40em; }
+.labm-localiser-res li { display: flex; gap: .8em; align-items: baseline; padding: .15em 0; }
+.labm-localiser-res li a { cursor: pointer; }
+
+/* Get started: a framed box above the tiles of an empty vault. */
+.labm-demarrer { border: 1px solid var(--background-modifier-border); border-radius: var(--radius-m); padding: var(--size-4-3) var(--size-4-4); margin: var(--size-4-3) 0; max-width: 60em; }
+.labm-demarrer h3 { margin-top: 0; }
+
+/* Import of a table: the file as a spreadsheet, scrolled sideways; a linked header is coloured. */
+.labm-import-modal { width: min(70em, 94vw); }
+.labm-import-defile { overflow: auto; max-height: 55vh; border: 1px solid var(--background-modifier-border); border-radius: var(--radius-s); }
+.labm-import-table { border-collapse: collapse; font-size: var(--font-ui-small); white-space: nowrap; }
+.labm-import-table th, .labm-import-table td { border: 1px solid var(--background-modifier-border); padding: var(--size-2-2) var(--size-4-2); max-width: 22em; overflow: hidden; text-overflow: ellipsis; }
+.labm-import-table th { position: sticky; top: 0; background: var(--background-secondary); cursor: pointer; text-align: left; }
+.labm-import-table th:hover { background: var(--background-modifier-hover); }
+.labm-import-table th.is-linked { background: hsla(var(--interactive-accent-hsl), 0.25); }
+.labm-import-liens td { color: var(--text-accent); font-weight: var(--font-semibold); background: var(--background-primary-alt); }
