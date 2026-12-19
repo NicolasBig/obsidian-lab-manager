@@ -503,6 +503,12 @@ function lireCsv(texte) {
   lignes.at(-1).push(c);
   return tableau(lignes);
 }
+// A text file: UTF-8, else Windows-1252 (what Excel writes for "CSV" on Windows and older Macs).
+function texteDeFichier(tampon) {
+  try { return new TextDecoder('utf-8', { fatal: true }).decode(tampon); } catch { return new TextDecoder('windows-1252').decode(tampon); }
+}
+// Excel keeps computed numbers with binary noise (3.3000000000000003); it shows 15 significant digits.
+const nombreExcel = (v) => (v !== '' && Number.isFinite(+v) ? String(+(+v).toPrecision(15)) : v);
 // Excel (.xlsx): a zip of XML files. The first sheet is read with the browser's own inflate
 // (DecompressionStream), so no library is needed. ponytail: dates stay Excel day numbers.
 async function lireXlsx(tampon) {
@@ -523,14 +529,18 @@ async function lireXlsx(tampon) {
   const xml = (t) => t.replace(/&(lt|gt|quot|apos|amp|#x?[0-9a-f]+);/gi, (_, n) => ({ lt: '<', gt: '>', quot: '"', apos: "'", amp: '&' }[n.toLowerCase()] ?? String.fromCodePoint(n[1].toLowerCase() === 'x' ? parseInt(n.slice(2), 16) : +n.slice(1))));
   const textes = (t) => [...t.matchAll(/<t\b[^>]*>([\s\S]*?)<\/t>/g)].map((m) => xml(m[1])).join('');
   const partages = [...(await lire('xl/sharedStrings.xml')).matchAll(/<si>([\s\S]*?)<\/si>/g)].map((m) => textes(m[1]));
-  const feuille = Object.keys(fichiers).filter((n) => /^xl\/worksheets\/sheet\d+\.xml$/.test(n)).sort(ordreNaturel)[0];
+  // First tab of the workbook (its order is in workbook.xml), else the sheet file with the lowest number.
+  const id = /<sheet\b[^>]*\br:id="([^"]+)"/.exec(await lire('xl/workbook.xml'))?.[1];
+  const cible = id && new RegExp(`<Relationship\\b[^>]*\\bId="${id}"[^>]*\\bTarget="([^"]+)"|<Relationship\\b[^>]*\\bTarget="([^"]+)"[^>]*\\bId="${id}"`).exec(await lire('xl/_rels/workbook.xml.rels'));
+  const premier = cible && (cible[1] || cible[2]).replace(/^\/?(xl\/)?/, 'xl/');
+  const feuille = fichiers[premier] ? premier : Object.keys(fichiers).filter((n) => /^xl\/worksheets\/sheet\d+\.xml$/.test(n)).sort(ordreNaturel)[0];
   if (!feuille) throw new Error('no sheet in this Excel file.');
   const lignes = [];
   for (const [, attrs, corps] of (await lire(feuille)).matchAll(/<c\b([^>]*?)(?:\/>|>([\s\S]*?)<\/c>)/g)) {
     const ref = /\br="([A-Z]+)(\d+)"/.exec(attrs); if (!ref) continue;
     const col = [...ref[1]].reduce((n, l) => n * 26 + l.charCodeAt(0) - 64, 0) - 1, lig = +ref[2] - 1;
     const t = /\bt="(\w+)"/.exec(attrs)?.[1], v = /<v>([\s\S]*?)<\/v>/.exec(corps || '')?.[1];
-    (lignes[lig] ??= [])[col] = t === 's' ? partages[+v] : t === 'inlineStr' ? textes(corps || '') : t === 'b' ? (v === '1' ? 'TRUE' : 'FALSE') : xml(v ?? '');
+    (lignes[lig] ??= [])[col] = t === 's' ? partages[+v] : t === 'inlineStr' ? textes(corps || '') : t === 'b' ? (v === '1' ? 'TRUE' : 'FALSE') : !t || t === 'n' ? nombreExcel(v ?? '') : xml(v ?? '');
   }
   return tableau(Array.from(lignes, (l) => Array.from(l || [], (x) => x ?? '')));
 }
@@ -543,7 +553,7 @@ function tableau(lignes) {
 // Column proposed for each property: the one chosen last time for this Type, else the same name
 // (case, spaces and signs ignored), else a name that contains the other one.
 function correspondanceAuto(entetes, proprietes, memo = {}) {
-  const net = (x) => String(x).toLowerCase().replace(/[^a-z0-9µ]/g, '');
+  const net = (x) => String(x).toLowerCase().replace(/\([^)]*\)|\[[^\]]*\]/g, '').replace(/[^a-z0-9µ]/g, '');
   const r = {}, pris = new Set();
   const prendre = (p, h) => { if (h != null && !pris.has(h)) { r[p] = h; pris.add(h); } };
   for (const p of proprietes) if (entetes.includes(memo[p])) prendre(p, memo[p]);
@@ -569,7 +579,7 @@ const recents = (notes, quand, k = 5) => notes.map((n) => ({ n, t: quand(n) })).
 // its value in the template is one.
 const DEMANDEE = 'Requested', ENVOYEE = 'Sent';
 const O = { statut: 'Status', vendeur: 'Vendor', qte: 'Quantity' };
-const MODELE_COMMANDE = { Vendor: null, Reference: null, Quantity: 1, Price: 0, Link: null }; // with no order template
+const MODELE_COMMANDE = { Vendor: null, Reference: null, Quantity: 1, Price: null, Link: null }; // with no order template
 const FIXES_COMMANDE = new Set(['Product', 'authors', 'Created', O.statut, 'tags', 'Tags', 'Type']);
 const champsCommande = (modele) => Object.keys(modele).filter((k) => !FIXES_COMMANDE.has(k));
 function noteDeCommande(v, { date, auteur, modele = MODELE_COMMANDE }) {
@@ -609,8 +619,9 @@ function exportDepuisFormat(texte, commandes, ctx) {
   const t = [];
   for (const ligne of corps.split('\n')) {
     if (/^\s*\|?\s*:?-{3,}/.test(ligne)) continue;
-    if (/\{\{\s*order\./.test(ligne)) for (const fm of commandes) t.push(ligneTsv(cases(remplir(ligne, fm))));
-    else t.push(ligneTsv(cases(remplir(ligne, null))));
+    // Cut into cells before filling, so a value with a "|" (a link with an alias) stays in its cell.
+    if (/\{\{\s*order\./.test(ligne)) for (const fm of commandes) t.push(ligneTsv(cases(ligne).map((c) => remplir(c, fm))));
+    else t.push(ligneTsv(cases(ligne).map((c) => remplir(c, null))));
   }
   return t.join('\n');
 }
@@ -861,23 +872,25 @@ class VueLab extends ItemView {
       this.boutonDates.toggleClass?.('labm-alerte', nbPerimes > 0 && !this.dates);
     }
     const trouves = this.dates ? aDates : filtrer(toutes, this.recherche);
-    const cherche = !!this.recherche.trim() || !!this.dates, arbre = ajouterVides(rangement(trouves), r.vides); // empty containers stay visible: results can be dragged into them
+    const cherche = !!this.recherche.trim() || !!this.dates;
+    // Nothing found: the whole map stays, so ticked items can still be dropped somewhere.
+    const carte = cherche && trouves.length > 0, arbre = ajouterVides(rangement(cherche && !carte ? toutes : trouves), r.vides); // empty containers stay visible: results can be dragged into them
     // While searching, the matches are outlined in the drawing and listed under it.
-    this.trouves = cherche ? new Set(trouves.map((n) => n.chemin)) : null;
+    this.trouves = carte ? new Set(trouves.map((n) => n.chemin)) : null;
     // Ticked items stay listed after Clear or another search, to be dragged to a place found on the map.
     this.coches ??= new Set();
     const cochees = toutes.filter((n) => this.coches.has(n.chemin));
     this.coches = new Set(cochees.map((n) => n.chemin)); // a deleted note leaves the selection
-    const listees = cherche ? [...cochees.filter((n) => !this.trouves.has(n.chemin)), ...trouves] : cochees;
-    if (cherche && !trouves.length) { z.createDiv({ cls: 'labm-discret', text: 'Nothing matches.' }); if (listees.length) this.dessinerResultats(z, listees, cherche); return; }
+    const listees = carte ? [...cochees.filter((n) => !this.trouves.has(n.chemin)), ...trouves] : cochees;
+    if (cherche && !carte) z.createDiv({ cls: 'labm-discret', text: 'Nothing matches.' });
     // Storage units: those of the notes, plus those set up with no item yet (except during a search).
-    const noms = new Set([...arbre.keys(), ...(cherche ? [] : Object.keys(r.meubles || {}))]);
+    const noms = new Set([...arbre.keys(), ...(carte ? [] : Object.keys(r.meubles || {}))]);
     // The room: one frame per zone, units in their order; units are dragged by their title.
     const avecZones = liste(r.zones).length > 0;
     const plan = z.createDiv('labm-plan');
     for (const { zone, meubles } of disposition(noms, r)) {
-      if (zone === null && avecZones && !meubles.length && cherche) continue;
-      if (zone !== null && cherche && !meubles.length) continue;
+      if (zone === null && avecZones && !meubles.length && carte) continue;
+      if (zone !== null && carte && !meubles.length) continue;
       const cadreZone = plan.createDiv(zone === null ? 'labm-zone labm-zone-libre' : 'labm-zone');
       if (avecZones) {
         const tz = cadreZone.createDiv('labm-zone-tete');
@@ -903,7 +916,7 @@ class VueLab extends ItemView {
       }
       const rangee = cadreZone.createDiv('labm-meubles');
       this.deposer(rangee, (d) => this.placer(d.nom, zone, null, noms), false, ['meuble']);
-      if (cherche) cadreZone.addClass('labm-trouve');
+      if (carte) cadreZone.addClass('labm-trouve');
       const c = this.choix;
       for (const s of meubles) {
         this.dessinerMeuble(rangee, s, arbre.get(s) || new Map(), zone, noms);
@@ -913,19 +926,20 @@ class VueLab extends ItemView {
           if (objets) { const p = rangee.createDiv('labm-panneau labm-sous-meuble'); this.dessinerBoite(p, c, objets); p.scrollIntoView?.({ block: 'nearest' }); }
         }
       }
-      if (!cherche && zone === null) rangee.createEl('button', { text: '+ Storage unit', cls: 'labm-ajout' }).onclick = () => this.configurerMeuble(null);
+      if (!carte && zone === null) rangee.createEl('button', { text: '+ Storage unit', cls: 'labm-ajout' }).onclick = () => this.configurerMeuble(null);
     }
-    if (!cherche) plan.createEl('button', { text: '+ Zone', cls: 'labm-ajout' }).onclick = () => this.configurerZone(null);
-    if (listees.length) this.dessinerResultats(z, listees, cherche);
+    if (!carte) plan.createEl('button', { text: '+ Zone', cls: 'labm-ajout' }).onclick = () => this.configurerZone(null);
+    if (listees.length) this.dessinerResultats(z, listees, carte, trouves.length);
     if (!cherche && !this.choix) z.createDiv({ cls: 'labm-discret', text: 'Click a box to see its map.' });
   }
 
   // List of the matches: where each one is; a click on the place opens its box under its zone.
-  dessinerResultats(el, trouves, cherche = true) {
+  // nb: how many of them the search found (the others are ticked items kept from before).
+  dessinerResultats(el, trouves, cherche = true, nb = trouves.length) {
     const lignes = lieuxTrouves(trouves);
     this.coches ??= new Set();
     const tete4 = el.createDiv('labm-resultats-tete');
-    tete4.createEl('h4', { text: cherche ? `${lignes.length} result${lignes.length > 1 ? 's' : ''}${this.coches.size ? ` · ${this.coches.size} ticked: drag any row to move them together` : ''}`
+    tete4.createEl('h4', { text: cherche ? `${nb} result${nb > 1 ? 's' : ''}${this.coches.size ? ` · ${this.coches.size} ticked: drag any row to move them together` : ''}`
       : `${this.coches.size} ticked: drag any row onto a box, a free place or a level` });
     if (this.coches.size) tete4.createEl('button', { text: 'Unselect all' }).onclick = () => { this.coches.clear(); this.dessinerArbre(); };
     const t = el.createEl('table', { cls: 'labm-table labm-resultats' });
@@ -1392,9 +1406,10 @@ class ImportTableau extends Modal {
     const deuxSens = 'Forward sequence' in modele.fm && 'Reverse sequence' in modele.fm;
     if (deuxSens) this.proprietes.splice(this.proprietes.indexOf('Reverse sequence') + 1, 0, SENS);
     this.corresp = correspondanceAuto(donnees.entetes, this.proprietes, liens);
-    // One "Sequence" column for both directions: proposed as detected from the name.
+    // One "Sequence" column for both directions: proposed as detected from the name, unless Forward was
+    // chosen for it last time with this choice on offer (deuxSens in the memo).
     const f = this.corresp['Forward sequence'];
-    if (deuxSens && f && !this.corresp['Reverse sequence'] && !this.corresp[SENS] && !/forw|fwd/i.test(f)) { delete this.corresp['Forward sequence']; this.corresp[SENS] = f; }
+    if (deuxSens && f && !(memo.deuxSens && liens['Forward sequence'] === f) && !this.corresp['Reverse sequence'] && !this.corresp[SENS] && !/forw|fwd/i.test(f)) { delete this.corresp['Forward sequence']; this.corresp[SENS] = f; }
     this.corps = new Set((memo.corps || []).filter((h) => donnees.entetes.includes(h) && !Object.values(this.corresp).includes(h)));
   }
   onOpen() {
@@ -1404,7 +1419,8 @@ class ImportTableau extends Modal {
   }
   // propriete: a property, 'corps' (a line in the note body), or null (not imported).
   relier(colonne, propriete) {
-    for (const [k, v] of Object.entries(this.corresp)) if (v === colonne || k === propriete) delete this.corresp[k];
+    const sens = ['Forward sequence', 'Reverse sequence'], exclus = propriete === SENS ? sens : sens.includes(propriete) ? [SENS] : []; // both ways would fill the same property
+    for (const [k, v] of Object.entries(this.corresp)) if (v === colonne || k === propriete || exclus.includes(k)) delete this.corresp[k];
     this.corps.delete(colonne);
     if (propriete === 'corps') this.corps.add(colonne);
     else if (propriete) this.corresp[propriete] = colonne;
@@ -1444,13 +1460,18 @@ class ImportTableau extends Modal {
     for (const l of lignes.slice(0, 8)) { const tr = t.createEl('tr'); for (const c of l) tr.createEl('td', { text: c }); }
     if (lignes.length > 8) el.createEl('p', { cls: 'labm-discret', text: `… and ${lignes.length - 8} more row${lignes.length - 8 > 1 ? 's' : ''}.` });
     const libres = this.proprietes.filter((q) => !this.corresp[q] && q !== SENS && !(this.corresp[SENS] && / sequence$/.test(q)));
-    el.createEl('p', { cls: 'labm-discret', text: `Linked: ${Object.keys(this.corresp).length} of ${this.proprietes.filter((q) => q !== SENS).length} properties${this.corps.size ? `, ${this.corps.size} column${this.corps.size > 1 ? 's' : ''} in the note body` : ''}.${'Number' in this.modele.fm && !this.corresp.Number ? ' Number: the next free numbers.' : ''}${libres.length ? ` Left empty: ${libres.join(', ')}.` : ''}` });
+    const total = this.proprietes.filter((q) => q !== SENS).length;
+    el.createEl('p', { cls: 'labm-discret', text: `Linked: ${total - libres.length} of ${total} properties${this.corps.size ? `, ${this.corps.size} column${this.corps.size > 1 ? 's' : ''} in the note body` : ''}.${'Number' in this.modele.fm && !this.corresp.Number ? ' Number: the next free numbers.' : ''}${libres.length ? ` Left empty: ${libres.join(', ')}.` : ''}` });
     const boutons = el.createDiv('modal-button-container');
     boutons.createEl('button', { text: 'Cancel' }).onclick = () => this.close();
     const ok = boutons.createEl('button', { text: `Import ${lignes.length}`, cls: 'mod-cta' });
     ok.disabled = !this.corresp[P.nom];
     if (ok.disabled) boutons.createSpan({ cls: 'labm-discret', text: `Link a column to ${P.nom} first.` });
-    ok.onclick = async () => { ok.disabled = true; await this.plugin.importerLignes(this.modele, this.donnees, this.corresp, { corps: [...this.corps], extras: this.extras }); this.close(); };
+    ok.onclick = async () => {
+      ok.disabled = true;
+      try { await this.plugin.importerLignes(this.modele, this.donnees, this.corresp, { corps: [...this.corps], extras: this.extras }); this.close(); }
+      catch (err) { new Notice(`Import stopped: ${err.message}`); ok.disabled = false; }
+    };
   }
 }
 
@@ -1950,12 +1971,15 @@ class LabManager extends Plugin {
       ...champsCommande(modele).map((k) => ({ cle: k, libelle: k, type: typeof modele[k] === 'number' || k === 'Price' || k === O.qte ? 'number' : /date/i.test(k) ? 'date' : 'text',
         suggestions: typeof modele[k] === 'boolean' ? ['Yes', 'No'] : valeursConnues(k === O.vendeur ? [...commandes, ...this.notes().map((x) => ({ [k]: x.fm.Origin }))] : commandes, k) })),
       { cle: 'authors', libelle: 'Requested by', suggestions: valeursConnues(commandes, 'authors') }];
-    // An item ordered before gives its last order's fields, except the quantity, dates and quotation.
+    // The item gives its Reference, Link and Vendor (Origin); an earlier order of it gives its other fields
+    // (and the vendor it was bought from), except the quantity, dates and quotation.
     const avant = n && this.notes().filter((x) => x.chemin.startsWith(`${D.commandes}/`) && (this.app.metadataCache.getFileCache(x.fichier)?.links || []).some((l) => l.link === n.nom)).sort((x, y) => ordreNaturel(String(y.fm.Created ?? ''), String(x.fm.Created ?? '')))[0]?.fm;
     const valeurs = { Product: n ? n.nom : '', authors: this.reglages.proprietaire };
     for (const k of champsCommande(modele)) {
-      const garde = avant && k !== O.qte && !/date|quot/i.test(k) ? liste_(avant[k]) : '';
-      valeurs[k] = garde || (k === 'Reference' && n ? liste_(n.fm.Reference) : k === O.vendeur && n ? liste_(n.fm.Origin) : k === 'Link' && n ? liste_(n.fm['Web page']) : modele[k] == null || typeof modele[k] === 'boolean' ? '' : liste_(modele[k]));
+      const a = avant && k !== O.qte && !/date|quot/i.test(k) ? avant[k] : null;
+      const garde = typeof a === 'boolean' ? (a ? 'Yes' : 'No') : liste_(a);
+      const deLObjet = n ? liste_(k === 'Reference' ? n.fm.Reference : k === 'Link' ? n.fm['Web page'] : null) : '';
+      valeurs[k] = deLObjet || garde || (k === O.vendeur && n ? liste_(n.fm.Origin) : modele[k] == null || typeof modele[k] === 'boolean' ? '' : liste_(modele[k]));
     }
     new Formulaire(this.app, definition(n ? `Order again: ${n.nom}` : 'New order', champs), valeurs, async (v) => {
       const { fm, nom } = noteDeCommande(v, { date: aujourdhuiLocal(), auteur: this.reglages.proprietaire, modele });
@@ -2063,7 +2087,7 @@ class LabManager extends Plugin {
     i.onchange = async () => {
       const f = i.files[0]; if (!f) return;
       try {
-        const donnees = /\.xlsx$/i.test(f.name) ? await lireXlsx(await f.arrayBuffer()) : lireCsv(await f.text());
+        const donnees = /\.xlsx$/i.test(f.name) ? await lireXlsx(await f.arrayBuffer()) : lireCsv(texteDeFichier(await f.arrayBuffer()));
         if (!donnees.lignes.length) return new Notice(`${f.name}: no row under the headers.`);
         new ImportTableau(this.app, this, m, donnees, f.name).open();
       } catch (err) { new Notice(`${f.name} could not be read: ${err.message}`); }
@@ -2081,11 +2105,12 @@ class LabManager extends Plugin {
     const fin = this.app.metadataCache.getFileCache(m.fichier)?.frontmatterPosition?.end?.offset ?? 0;
     const modeleCorps = texte.slice(fin).replace(/^---/, '');
     let numero = prochainNumero(notes.map((n) => n.fm), type);
-    const crees = [], ecartees = [], sansSens = [], col = (h) => entetes.indexOf(h);
+    const crees = [], ecartees = [], sansSens = [], ratees = [], col = (h) => entetes.indexOf(h);
+    let sansNom = 0;
     for (const l of lignes) {
       const v = Object.fromEntries(Object.entries(corresp).map(([p, h]) => [p, l[col(h)] ?? '']));
       const nom = nomDeFichier(v[P.nom]);
-      if (!nom) continue;
+      if (!nom) { sansNom++; continue; }
       if (SENS in v) { const sens = sensDuNom(String(v[P.nom]).trim()); if (!sens) sansSens.push(v[P.nom]); v[sens || 'Forward sequence'] = v[SENS]; delete v[SENS]; }
       const chemin = normalizePath(`${dossier}/${nom}.md`);
       if (deja.has(nom) || deja.has(String(v[P.nom]).trim()) || this.app.vault.getAbstractFileByPath(chemin)) { ecartees.push(v[P.nom]); continue; }
@@ -2094,15 +2119,19 @@ class LabManager extends Plugin {
       const fm = objetDepuisModele(m.fm, v, { date: aujourdhuiLocal(), auteur: this.reglages.proprietaire });
       for (const k of extras) if (corresp[k] && String(v[k]).trim()) fm[k] = String(v[k]).trim();
       const lignesCorps = corps.filter((h) => l[col(h)]).map((h) => `- ${h}: ${l[col(h)]}`);
-      await this.dossierPour(chemin);
-      await this.app.vault.create(chemin, `---\n${stringifyYaml(fm)}---${modeleCorps}${lignesCorps.length ? `\n# Imported data\n\n${lignesCorps.join('\n')}\n` : ''}`);
-      crees.push(nom);
+      try {
+        await this.dossierPour(chemin);
+        await this.app.vault.create(chemin, `---\n${stringifyYaml(fm)}---${modeleCorps}${lignesCorps.length ? `\n# Imported data\n\n${lignesCorps.join('\n')}\n` : ''}`);
+        crees.push(nom);
+      } catch (err) { ratees.push(`${nom} (${err.message})`); } // one row that fails does not stop the others
     }
-    ((this.reglages.importsMemo ??= {})[type] = { liens: { ...corresp }, corps, extras: extras.filter((k) => corresp[k]) }); await this.saveData(this.reglages);
+    ((this.reglages.importsMemo ??= {})[type] = { liens: { ...corresp }, corps, extras: extras.filter((k) => corresp[k]), deuxSens: 'Forward sequence' in m.fm && 'Reverse sequence' in m.fm }); await this.saveData(this.reglages);
     new Notice(`${crees.length} ${type} note${crees.length === 1 ? '' : 's'} created in ${dossier || 'the vault root'}.`
       + (ecartees.length ? `\nAlready there, not imported (${ecartees.length}): ${ecartees.slice(0, 20).join(', ')}${ecartees.length > 20 ? '…' : ''}` : '')
-      + (sansSens.length ? `\nDirection not found in the name, put in Forward sequence (${sansSens.length}): ${sansSens.slice(0, 20).join(', ')}${sansSens.length > 20 ? '…' : ''}` : ''), ecartees.length || sansSens.length ? 0 : 8000);
-    return { crees, ecartees, sansSens };
+      + (sansSens.length ? `\nDirection not found in the name, put in Forward sequence (${sansSens.length}): ${sansSens.slice(0, 20).join(', ')}${sansSens.length > 20 ? '…' : ''}` : '')
+      + (sansNom ? `\n${sansNom} row${sansNom > 1 ? 's' : ''} with no ${P.nom}, left out.` : '')
+      + (ratees.length ? `\nCould not be created (${ratees.length}): ${ratees.slice(0, 20).join(', ')}${ratees.length > 20 ? '…' : ''}` : ''), ecartees.length || sansSens.length || sansNom || ratees.length ? 0 : 8000);
+    return { crees, ecartees, sansSens, sansNom, ratees };
   }
   // The import scripts are Templater scripts: Templater runs them in a new empty note, which they
   // trash when done. Nothing of them is copied here.
@@ -2206,8 +2235,8 @@ class Reglages extends PluginSettingTab {
     new Setting(containerEl).setName('Folders').setHeading();
     r.dossiers ??= {};
     for (const [cle, nom, desc] of [
-      ['commandes', 'Orders', 'One note per order, made by New reference and Reorder an item.'],
-      ['archives', 'Archive', 'Archived items go there, with their path kept, so Restore knows where they go back.'],
+      ['commandes', 'Orders', 'One note per order, made by New reference and Reorder an item. Changing it does not move the orders already made.'],
+      ['archives', 'Archive', 'Archived items go there, with their path kept, so Restore knows where they go back. Changing it does not move the items already archived: they would come back on the map.'],
       ['icones', 'Tile icons', 'Pictures offered for the tiles of the home page (svg or png).'],
       ['formats', 'Order formats', 'One note per format of the order export: see the README. Empty: Order formats in the templates folder. No note: one simple table.'],
     ]) texte(nom, desc, D[cle] || pl.dossierFormats(), () => r.dossiers[cle], (v) => { r.dossiers[cle] = chemin(v) || undefined; D[cle] = r.dossiers[cle] || DOSSIERS_DEFAUT[cle]; }, dossiers);
@@ -2233,4 +2262,4 @@ module.exports.Formulaire = Formulaire;
 module.exports.TagsRecherche = TagsRecherche;
 module.exports.ImportTableau = ImportTableau;
 module.exports.definition = definition;
-module.exports.logique = { lireCsv, lireXlsx, correspondanceAuto, lireJournal, fusionnerJournaux, nomUtilisateur, changementsFm, fusionner, texteJournal, moisJournal, lieuDe, dossiersDeBase, basesAffichees, svgDeFichier, ordonner, placerTuile, exportDepuisFormat, exportSimple, champsCommande, D, iconeDeBase, O, estObjet, aRacheter, recents, noteDeCommande, differences, estArchive, cheminArchive, cheminRestaure, cheminLibre, jourDe, peremption, deplacerType, placerSurPlan, tubesDe, deplacerZone, P, liste, tagsDe, rangement, ajouterVides, filtrer, valeursConnues, nomDeFichier, nomDuLot, champsDuModele, objetDepuisModele, prochainNumero, dossierDuType, importsPour, proprietesAffichees, niveauDe, deplacementObjet, deplacementBoite, renommage, appliquer, lieuxTrouves, disposition, placerMeuble, changerZone, lireFormat, formatDeBoite, contenantDe, CONTENANTS, caseDe, nomDePlace, TYPES_MEUBLE, typeParDefaut, planDuMeuble };
+module.exports.logique = { lireCsv, lireXlsx, texteDeFichier, nombreExcel, correspondanceAuto, lireJournal, fusionnerJournaux, nomUtilisateur, changementsFm, fusionner, texteJournal, moisJournal, lieuDe, dossiersDeBase, basesAffichees, svgDeFichier, ordonner, placerTuile, exportDepuisFormat, exportSimple, champsCommande, D, iconeDeBase, O, estObjet, aRacheter, recents, noteDeCommande, differences, estArchive, cheminArchive, cheminRestaure, cheminLibre, jourDe, peremption, deplacerType, placerSurPlan, tubesDe, deplacerZone, P, liste, tagsDe, rangement, ajouterVides, filtrer, valeursConnues, nomDeFichier, nomDuLot, champsDuModele, objetDepuisModele, prochainNumero, dossierDuType, importsPour, proprietesAffichees, niveauDe, deplacementObjet, deplacementBoite, renommage, appliquer, lieuxTrouves, disposition, placerMeuble, changerZone, lireFormat, formatDeBoite, contenantDe, CONTENANTS, caseDe, nomDePlace, TYPES_MEUBLE, typeParDefaut, planDuMeuble };
