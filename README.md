@@ -34,6 +34,11 @@ On a vault with no item yet, the home page explains this convention and offers *
 - **Import a table (CSV or Excel)**, offered by New item and by its own command, creates one note per row. See below.
 - **Store the active note** opens a form for `Storage`, `Level`, `Box` and `Position`.
 - **Archive item** moves a used-up item to the archive folder instead of deleting it; **Restore from archive** brings it back.
+- **Use one**, in the card of a tube (hover it in a box), takes one tube off `Stock`: "3 tubes" becomes "2 tubes" (aliquots, vials and bottles too). The change goes to the note and the activity log. When the last one is used, the item is offered for the archive.
+- **Print** a box (its button) or a whole shelf (the printer icon, one page per box): the grid with each tube's number and name, then the items outside the grid. The system print window can also save a PDF.
+- **Labels** for the items of a box, or **Print a label for the active note**: a sheet of 38 × 21 mm labels in 5 columns. Each label has the item's name, number, place and creation date, and a QR code that opens its note through an `obsidian://` link. The plugin draws the QR code itself.
+- **Check the lab** lists the items written at the same place (same Storage, Level, Box and Position) and the same Reference in two notes of one type. A click opens the note, the pin shows it on the map. Nothing is changed.
+- **Open primer coverage map** shows a page named `Primers_coverage.html`, made by a separate genome script, inside Obsidian with its own hover and filter. It also lists the primer notes whose sequence is not yet in `primers_hg38_cache.json`, the script's file of genome positions. The plugin does not search the genome itself.
 
 ## Import a table
 
@@ -43,7 +48,9 @@ Each row becomes a note of that type, in the folder where most notes of the type
 
 ## Orders
 
-**New reference** and **Reorder an item** make one note per order in the orders folder, with `Product`, `Status` (Requested, then Sent once ticked), `Created` and `authors`. The other fields come from the order template: a template whose name contains "order", or the one chosen in the settings. With no template, the fields are Vendor, Reference, Quantity, Price and Link. `Price` × `Quantity` gives the total.
+**New reference** and **Reorder an item** make one note per order in the orders folder, with `Product`, `Status` (Requested, then Sent once ticked, then Received), `Created` and `authors`. The other fields come from the order template: a template whose name contains "order", or the one chosen in the settings. With no template, the fields are Vendor, Reference, Quantity, Price and Link. `Price` × `Quantity` gives the total.
+
+A sent order has a **Received** button. When the order names its item (an order made by Reorder links it), the item goes back to a 100 % stock level and the map opens on its box, or the Store form if it has none. Otherwise a template is picked and the new item's form is filled from the order: Name, Reference, Origin, Web page and a 100 % stock level, then Store. The order's status becomes Received and it leaves the list.
 
 The requests are copied as a table to paste into a spreadsheet. Their layout comes from the format notes in `Order formats`, a folder inside the templates folder (another folder can be set in the settings). When there are several, a menu picks one. With no format note, the table has one column per field.
 

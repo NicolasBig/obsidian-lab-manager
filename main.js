@@ -214,11 +214,13 @@ function jauge(el, n, ecrire) {
   r.onchange = () => ecrire(Number(r.value));
 }
 
-function remplirFiche(el, n, place, ecrire) {
+function remplirFiche(el, n, place, ecrire, utiliser) {
   el.empty();
   el.createEl('h5', { text: n.nom });
   el.createDiv({ cls: 'labm-discret', text: `Place ${place}` });
   if (ecrire && NIVEAU in (n.fm || {})) jauge(el, n, ecrire);
+  // "Use one": one tube less in Stock, written in the note (and so in the activity log).
+  if (utiliser && unDeMoins(n.fm?.[P.stock])) el.createEl('button', { text: `Use one (${liste(n.fm[P.stock]).join(', ')})`, cls: 'labm-utiliser' }).onclick = () => utiliser();
   const t = el.createEl('table', { cls: 'labm-table' });
   for (const [k, v] of proprietesAffichees(n.fm)) { const tr = t.createEl('tr'); tr.createEl('td', { text: k, cls: 'labm-discret' }); tr.createEl('td', { text: v }); }
 }
@@ -562,6 +564,96 @@ function correspondanceAuto(entetes, proprietes, memo = {}) {
   return r;
 }
 
+// ----- QR code: byte mode, error correction M, after Nayuki's QR Code generator (MIT) -----
+const QR_ECC = [-1, 10, 16, 26, 18, 24, 16, 18, 22, 22, 26, 30, 22, 22, 24, 24, 28, 28, 26, 26, 26, 26, 28, 28, 28, 28, 28, 28, 28, 28, 28, 28, 28, 28, 28, 28, 28, 28, 28, 28, 28];
+const QR_BLOCS = [-1, 1, 1, 1, 2, 2, 4, 4, 4, 5, 5, 5, 8, 9, 9, 10, 10, 11, 13, 14, 16, 17, 17, 18, 20, 21, 23, 25, 26, 28, 29, 31, 33, 35, 37, 38, 40, 43, 45, 47, 49];
+function qrModules(texte) {
+  const data = [...new TextEncoder().encode(texte)];
+  const bruts = (v) => { let r = (16 * v + 128) * v + 64; if (v >= 2) { const n = Math.floor(v / 7) + 2; r -= (25 * n - 10) * n - 55; if (v >= 7) r -= 36; } return Math.floor(r / 8); };
+  const capacite = (v) => bruts(v) - QR_ECC[v] * QR_BLOCS[v];
+  let v = 1;
+  while (v <= 40 && 4 + (v < 10 ? 8 : 16) + data.length * 8 > capacite(v) * 8) v++;
+  if (v > 40) throw new Error('text too long for a QR code');
+  const bits = [], ajout = (x, n) => { for (let i = n - 1; i >= 0; i--) bits.push((x >>> i) & 1); };
+  ajout(4, 4); ajout(data.length, v < 10 ? 8 : 16); for (const b of data) ajout(b, 8);
+  const cap = capacite(v) * 8;
+  ajout(0, Math.min(4, cap - bits.length)); ajout(0, (8 - (bits.length % 8)) % 8);
+  for (let p = 0xec; bits.length < cap; p ^= 0xec ^ 0x11) ajout(p, 8);
+  const octets = []; for (let i = 0; i < bits.length; i += 8) octets.push(bits.slice(i, i + 8).reduce((a, b) => (a << 1) | b, 0));
+  // Reed-Solomon error correction, block by block, then interleaved.
+  const mul = (x, y) => { let z = 0; for (let i = 7; i >= 0; i--) { z = (z << 1) ^ ((z >>> 7) * 0x11d); z ^= ((y >>> i) & 1) * x; } return z; };
+  const degre = QR_ECC[v], div = Array(degre).fill(0); div[degre - 1] = 1;
+  for (let i = 0, racine = 1; i < degre; i++, racine = mul(racine, 2)) for (let j = 0; j < degre; j++) { div[j] = mul(div[j], racine); if (j + 1 < degre) div[j] ^= div[j + 1]; }
+  const reste = (d) => { const r = Array(degre).fill(0); for (const b of d) { const f = b ^ r.shift(); r.push(0); div.forEach((c, i) => { r[i] ^= mul(c, f); }); } return r; };
+  const nb = QR_BLOCS[v], courts = nb - (bruts(v) % nb), lgCourt = Math.floor(bruts(v) / nb), blocs = [];
+  for (let i = 0, k = 0; i < nb; i++) { const d = octets.slice(k, k + lgCourt - degre + (i < courts ? 0 : 1)); k += d.length; const e = reste(d); if (i < courts) d.push(0); blocs.push(d.concat(e)); }
+  const mots = []; for (let i = 0; i < blocs[0].length; i++) blocs.forEach((b, j) => { if (i !== lgCourt - degre || j >= courts) mots.push(b[i]); });
+  // The matrix: finder, timing and alignment patterns, format and version bits, then the data.
+  const t = 4 * v + 17, m = Array.from({ length: t }, () => Array(t).fill(false)), fixe = Array.from({ length: t }, () => Array(t).fill(false));
+  const pose = (x, y, noir) => { m[y][x] = noir; fixe[y][x] = true; };
+  for (let i = 0; i < t; i++) { pose(6, i, i % 2 === 0); pose(i, 6, i % 2 === 0); }
+  for (const [x, y] of [[3, 3], [t - 4, 3], [3, t - 4]]) for (let dy = -4; dy <= 4; dy++) for (let dx = -4; dx <= 4; dx++) {
+    const d = Math.max(Math.abs(dx), Math.abs(dy)); if (x + dx >= 0 && x + dx < t && y + dy >= 0 && y + dy < t) pose(x + dx, y + dy, d !== 2 && d !== 4);
+  }
+  if (v > 1) {
+    const n = Math.floor(v / 7) + 2, pas = Math.floor((v * 8 + n * 3 + 5) / (n * 4 - 4)) * 2, pos = [6];
+    for (let p = t - 7; pos.length < n; p -= pas) pos.splice(1, 0, p);
+    pos.forEach((x, i) => pos.forEach((y, j) => { if ((i === 0 && j === 0) || (i === 0 && j === n - 1) || (i === n - 1 && j === 0)) return; for (let dy = -2; dy <= 2; dy++) for (let dx = -2; dx <= 2; dx++) pose(x + dx, y + dy, Math.max(Math.abs(dx), Math.abs(dy)) !== 1); }));
+  }
+  const bit = (x, i) => ((x >>> i) & 1) !== 0;
+  // Format bits: level M (00) and the mask number, written twice.
+  const format = (mat, masque) => {
+    let r = masque; for (let i = 0; i < 10; i++) r = (r << 1) ^ ((r >>> 9) * 0x537);
+    const f = ((masque << 10) | r) ^ 0x5412, mettre = (x, y, b) => { mat[y][x] = b; fixe[y][x] = true; };
+    for (let i = 0; i <= 5; i++) mettre(8, i, bit(f, i));
+    mettre(8, 7, bit(f, 6)); mettre(8, 8, bit(f, 7)); mettre(7, 8, bit(f, 8));
+    for (let i = 9; i < 15; i++) mettre(14 - i, 8, bit(f, i));
+    for (let i = 0; i < 8; i++) mettre(t - 1 - i, 8, bit(f, i));
+    for (let i = 8; i < 15; i++) mettre(8, t - 15 + i, bit(f, i));
+    mettre(8, t - 8, true);
+  };
+  format(m, 0); // reserves its places before the data
+  if (v >= 7) {
+    let r = v; for (let i = 0; i < 12; i++) r = (r << 1) ^ ((r >>> 11) * 0x1f25);
+    const vb = (v << 12) | r;
+    for (let i = 0; i < 18; i++) { const a = t - 11 + (i % 3), b = Math.floor(i / 3); pose(a, b, bit(vb, i)); pose(b, a, bit(vb, i)); }
+  }
+  let i = 0;
+  for (let droite = t - 1; droite >= 1; droite -= 2) {
+    if (droite === 6) droite = 5;
+    for (let k = 0; k < t; k++) for (let j = 0; j < 2; j++) {
+      const x = droite - j, y = ((droite + 1) & 2) === 0 ? t - 1 - k : k;
+      if (!fixe[y][x] && i < mots.length * 8) { m[y][x] = bit(mots[i >>> 3], 7 - (i & 7)); i++; }
+    }
+  }
+  // The 8 masks of the standard; the one with the lowest penalty is kept (easier to read for scanners).
+  const masques = [(x, y) => (x + y) % 2 === 0, (x, y) => y % 2 === 0, (x) => x % 3 === 0, (x, y) => (x + y) % 3 === 0, (x, y) => (Math.floor(x / 3) + Math.floor(y / 2)) % 2 === 0,
+    (x, y) => ((x * y) % 2) + ((x * y) % 3) === 0, (x, y) => (((x * y) % 2) + ((x * y) % 3)) % 2 === 0, (x, y) => (((x + y) % 2) + ((x * y) % 3)) % 2 === 0];
+  const penalite = (mat) => {
+    let p = 0, noirs = 0;
+    const lignes = [...mat.map((l) => l.map(Number).join('')), ...mat.map((_, x) => mat.map((l) => Number(l[x])).join(''))];
+    for (const l of lignes) {
+      for (const run of l.match(/0{5,}|1{5,}/g) || []) p += run.length - 2;
+      const bord = `0000${l}0000`; for (let i = 0; i + 11 <= bord.length; i++) { const z = bord.slice(i, i + 11); if (z === '10111010000' || z === '00001011101') p += 40; }
+    }
+    for (let y = 0; y < t; y++) for (let x = 0; x < t; x++) { if (mat[y][x]) noirs++; if (x < t - 1 && y < t - 1 && mat[y][x] === mat[y][x + 1] && mat[y][x] === mat[y + 1][x] && mat[y][x] === mat[y + 1][x + 1]) p += 3; }
+    return p + 10 * Math.floor(Math.abs(noirs * 20 - t * t * 10) / (t * t));
+  };
+  let meilleur = null, pMin = Infinity;
+  masques.forEach((f, k) => {
+    const mat = m.map((l, y) => l.map((b, x) => (!fixe[y][x] && f(x, y) ? !b : b)));
+    format(mat, k);
+    const p = penalite(mat); if (p < pMin) { pMin = p; meilleur = mat; }
+  });
+  return meilleur;
+}
+// The QR code as an SVG picture, with its white margin of 4 modules.
+function qrSvg(texte) {
+  const m = qrModules(texte), t = m.length + 8;
+  const d = m.flatMap((ligne, y) => ligne.map((noir, x) => (noir ? `M${x + 4},${y + 4}h1v1h-1z` : ''))).join('');
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${t} ${t}" shape-rendering="crispEdges"><rect width="${t}" height="${t}" fill="#fff"/><path d="${d}" fill="#000"/></svg>`;
+}
+
 // ----- Lab home: what to reorder, latest events, order notes -----
 // Items: notes with a Type, outside the templates and the orders.
 const estObjet = (n, modeles) => !!n.fm?.[P.type] && !n.chemin.startsWith(`${modeles}/`) && !n.chemin.startsWith(`${D.commandes}/`);
@@ -571,13 +663,37 @@ function aRacheter(objets, aujourdhui) {
     .filter((x) => (x.niv != null && x.niv < 20) || x.per === 'expired')
     .sort((a, b) => (a.niv ?? 101) - (b.niv ?? 101) || ordreNaturel(a.n.nom, b.n.nom));
 }
+// Checks: two items written at the same place, or the same Reference in two items of one Type.
+// An item in several boxes has no single place, so it is left out of the first check.
+function incoherences(objets) {
+  const groupes = (cles) => {
+    const m = new Map();
+    for (const n of objets) for (const k of cles(n)) { if (!m.has(k)) m.set(k, []); m.get(k).push(n); }
+    return [...m].filter(([, g]) => g.length > 1).map(([cle, notes]) => ({ cle, notes })).sort((a, b) => ordreNaturel(a.cle, b.cle));
+  };
+  const place = (n) => {
+    const s = liste(n.fm[P.storage])[0], b = liste(n.fm[P.box]), p = liste(n.fm[P.position])[0];
+    return s && b.length === 1 && p ? [[s, liste(n.fm[P.level])[0] || '—', b[0], p.toUpperCase()].join(' › ')] : [];
+  };
+  const reference = (n) => { const t = liste(n.fm[P.type])[0]; return t ? [...new Set(liste(n.fm.Reference).map((r) => `${t} · ${r.replace(/\s+/g, '').toUpperCase()}`))] : []; };
+  return { memePlace: groupes(place), memeReference: groupes(reference) };
+}
+// One tube used: "3 tubes" → "2 tubes" (also aliquots, vials, bottles); null when Stock gives no count.
+function unDeMoins(stock) {
+  const v = liste(stock), i = v.findIndex((x) => /\d+\s*(tube|aliquot|vial|bottle)s?\b/i.test(x));
+  if (i < 0) return null;
+  const nouveau = v[i].replace(/(\d+)(\s*)(tube|aliquot|vial|bottle)s?\b/i, (_, n, e, mot) => { const k = Math.max(0, n - 1); return `${k}${e}${mot}${k === 1 ? '' : 's'}`; });
+  return Array.isArray(stock) ? v.map((x, j) => (j === i ? nouveau : x)) : nouveau;
+}
 // The k latest by a date (ms or YYYY-MM-DD text), newest first.
 const recents = (notes, quand, k = 5) => notes.map((n) => ({ n, t: quand(n) })).filter((x) => x.t).sort((a, b) => (a.t < b.t ? 1 : a.t > b.t ? -1 : 0)).slice(0, k);
 // An order note: Product, authors, Created and Status, then the fields of the order template
 // (a template of the templates folder whose name contains "order", or the one chosen in the settings).
 // Price and Quantity are numbers (they make the Total); another field is a number or a yes/no when
 // its value in the template is one.
-const DEMANDEE = 'Requested', ENVOYEE = 'Sent';
+const DEMANDEE = 'Requested', ENVOYEE = 'Sent', RECUE = 'Received';
+// A received order fills a new item: Name, Reference, Origin and Web page from the order, Stock level 100 %.
+const depuisCommande = (fm) => ({ [P.nom]: liste_(fm.Product), Reference: liste_(fm.Reference), Origin: liste_(fm[O.vendeur]), 'Web page': liste_(fm.Link), [NIVEAU]: '100' });
 const O = { statut: 'Status', vendeur: 'Vendor', qte: 'Quantity' };
 const MODELE_COMMANDE = { Vendor: null, Reference: null, Quantity: 1, Price: null, Link: null }; // with no order template
 const FIXES_COMMANDE = new Set(['Product', 'authors', 'Created', O.statut, 'tags', 'Tags', 'Type']);
@@ -1019,6 +1135,13 @@ class VueLab extends ItemView {
     // "+": a new empty container on this level (its kind and size are chosen in its map).
     const plus = e.createEl('button', { text: '+', cls: 'labm-plus', attr: { 'aria-label': `New empty box or rack in ${s} › ${l}` } });
     plus.onclick = (ev) => { ev.stopPropagation?.(); this.nouveauVide(s, l); };
+    // Print: every box of this level, one page each (the items outside any box last).
+    const imp = e.createEl('button', { cls: 'labm-plus clickable-icon', attr: { 'aria-label': `Print the boxes of ${s} › ${l}` } }); setIcon?.(imp, 'printer');
+    imp.onclick = (ev) => {
+      ev.stopPropagation?.();
+      const r = this.plugin.reglages, jour = aujourdhuiLocal(), noms = [...(boites?.keys() || [])].sort((a, c) => (a === '—') - (c === '—') || ordreNaturel(a, c));
+      imprimer(`${s} › ${l}`, noms.map((b) => htmlBoite(b === '—' ? `${s} › ${l} (outside the boxes)` : `${s} › ${l} › ${b}`, b === '—' ? null : formatDeBoite(b, r.contenants), boites.get(b), b, jour)));
+    };
     for (const b of [...(boites?.keys() || [])].sort(ordreNaturel)) {
       const choisi = this.choix && this.choix.s === s && this.choix.l === l && this.choix.b === b;
       const puce = e.createEl('button', { text: `${b} · ${boites.get(b).length}`, cls: `labm-puce${choisi ? ' mod-cta' : ''}${this.trouves && boites.get(b).length ? ' labm-trouve' : ''}` });
@@ -1068,7 +1191,10 @@ class VueLab extends ItemView {
     // An empty container from the settings can be removed (one with notes in it cannot).
     if (!objets.length && (r.vides || []).some((x) => x.s === s && x.l === l && x.b === b))
       el.createEl('button', { text: 'Remove this empty container', cls: 'mod-warning' }).onclick = () => this.retirerVide(s, l, b);
-    const choix = el.createDiv('labm-barre').createEl('select', { cls: 'dropdown' }); // Obsidian's own dropdown style
+    const barre = el.createDiv('labm-barre');
+    const choix = barre.createEl('select', { cls: 'dropdown' }); // Obsidian's own dropdown style
+    barre.createEl('button', { text: 'Print' }).onclick = () => imprimer(b, [htmlBoite(`${s} › ${l} › ${b}`, formatDeBoite(b, r.contenants), objets, b, aujourdhuiLocal())]);
+    if (objets.length) barre.createEl('button', { text: 'Labels' }).onclick = () => imprimer(`Labels ${b}`, [htmlEtiquettes(objets, this.app.vault.getName(), aujourdhuiLocal())]);
     const actuel = contenantDe(b, r.contenants), fa = lireFormat(actuel);
     const genreActuel = actuel.split(':')[0];
     if (actuel.includes(':')) choix.createEl('option', { value: actuel, text: `${CONTENANTS[genreActuel].perso}, ${fa.colonnes * fa.lignes} places (${fa.colonnes} × ${fa.lignes})` });
@@ -1309,7 +1435,47 @@ class OrdreTypes extends Modal {
 }
 
 // VueLab method: the grid of a box. Returns the items with no place in the grid.
-VueLab.prototype.dessinerGrille = function (el, fmt, objets, ici = {}) {
+// A box plan to print: the grid with each tube's number and name, then the items not in the grid.
+const echapper = (t) => String(t ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+function htmlBoite(titre, fmt, objets, boite, jour) {
+  const h = [`<h2>${echapper(titre)}</h2><p class="d">${fmt ? `${fmt.colonnes} × ${fmt.lignes} · ` : ''}${objets.length} item${objets.length > 1 ? 's' : ''} · printed ${echapper(jour)}</p>`];
+  let reste = objets;
+  if (fmt) {
+    const g = grilleDeBoite(fmt, objets, boite); reste = g.reste;
+    h.push('<table class="g"><tr><th></th>' + Array.from({ length: fmt.colonnes }, (_, c) => `<th>${c + 1}</th>`).join('') + '</tr>');
+    for (let l = 0; l < fmt.lignes; l++) {
+      h.push(`<tr><th>${LETTRES[l]}</th>`);
+      for (let c = 0; c < fmt.colonnes; c++) { const n = g.cases.get(`${l},${c}`); h.push(n ? `<td><b>${echapper(liste(n.fm.Number)[0] ?? '')}</b><br>${echapper(n.nom)}</td>` : '<td></td>'); }
+      h.push('</tr>');
+    }
+    h.push('</table>');
+  }
+  if (reste.length) h.push(`<p class="d">${fmt ? 'Not placed in the grid' : 'Items'}:</p><ul>` + reste.map((n) => `<li>${echapper([liste(n.fm[P.position])[0], liste(n.fm.Number)[0], n.nom].filter(Boolean).join(' · '))}</li>`).join('') + '</ul>');
+  return h.join('');
+}
+// Labels: a QR code that opens the note (obsidian:// link), then the name, number, place and date.
+// ponytail: one size, 38 × 21 mm in 5 columns; another label sheet needs its own sizes here.
+const lienObsidian = (coffre, chemin) => `obsidian://open?vault=${encodeURIComponent(coffre)}&file=${encodeURIComponent(chemin)}`;
+function htmlEtiquettes(objets, coffre, jour) {
+  return '<div class="et">' + objets.map((n) => {
+    const place = [liste(n.fm[P.box])[0], liste(n.fm[P.position])[0]].filter(Boolean).join(' ');
+    const date = jourDe(n.fm[P.cree]) || jour;
+    return `<div>${qrSvg(lienObsidian(coffre, n.chemin))}<p><b>${echapper(n.nom)}</b>${[liste(n.fm.Number)[0] && `No. ${liste(n.fm.Number)[0]}`, place, date].filter(Boolean).map((x) => `<br>${echapper(x)}`).join('')}</p></div>`;
+  }).join('') + '</div>';
+}
+const STYLE_IMPRESSION = '.et{display:grid;grid-template-columns:repeat(5,38mm);grid-auto-rows:21mm;gap:0 2.5mm}.et div{display:flex;gap:1mm;overflow:hidden;align-items:center;break-inside:avoid}'
+  + '.et svg{width:18mm;height:18mm;flex:none}.et p{margin:0;font-size:6.5pt;line-height:1.15;overflow:hidden;max-height:20mm;word-break:break-word}'
+  + 'body{font:10pt sans-serif;margin:1cm}h2{margin:0 0 .2em}.d{color:#555;margin:.2em 0 .6em}table.g{border-collapse:collapse;table-layout:fixed;width:100%}'
+  + '.g td,.g th{border:1px solid #888;padding:2px;vertical-align:top;font-size:7pt;overflow:hidden;word-break:break-word}.g th{background:#eee;width:1.5em}.g td{height:3.2em}section{break-after:page}';
+// Printed from a hidden frame: the system print window also saves as PDF.
+function imprimer(titre, sections) {
+  const f = activeDocument.body.createEl('iframe', { attr: { style: 'position:fixed;width:0;height:0;border:0' } });
+  f.contentDocument.write(`<!doctype html><html><head><meta charset="utf-8"><title>${echapper(titre)}</title><style>${STYLE_IMPRESSION}</style></head><body>${sections.map((x) => `<section>${x}</section>`).join('')}</body></html>`);
+  f.contentDocument.close();
+  setTimeout(() => { f.contentWindow.print(); setTimeout(() => f.remove(), 1000); }, 100);
+}
+// The places of a box: those written in Position, then the tubes without Position by Number.
+function grilleDeBoite(fmt, objets, boite) {
   const cases = new Map(), reste = [];
   for (const n of objets) {
     // Each Position value is one tube (a list gives several places); a taken place sends the item to the list.
@@ -1330,9 +1496,13 @@ VueLab.prototype.dessinerGrille = function (el, fmt, objets, ici = {}) {
   // An item with several tubes ("3 tubes" in Stock) takes as many places, one after the other.
   for (const n of sansPlace) {
     if (!libres.length) break;
-    for (let i = tubesDe(n.fm, ici.b); i > 0 && libres.length; i--) { const k = libres.shift(); cases.set(k, n); deduits.add(k); }
+    for (let i = tubesDe(n.fm, boite); i > 0 && libres.length; i--) { const k = libres.shift(); cases.set(k, n); deduits.add(k); }
     reste.splice(reste.indexOf(n), 1);
   }
+  return { cases, deduits, reste };
+}
+VueLab.prototype.dessinerGrille = function (el, fmt, objets, ici = {}) {
+  const { cases, deduits, reste } = grilleDeBoite(fmt, objets, ici.b);
   el.createDiv({ cls: 'labm-discret', text: `${fmt.colonnes} × ${fmt.lignes} · ${cases.size} / ${fmt.colonnes * fmt.lignes} places used${deduits.size ? ` · ${deduits.size} placed by number order (dashed outline)` : ''}` });
   // The box on the left, the card of the hovered tube on the right.
   const cote = el.createDiv('labm-cote');
@@ -1364,7 +1534,7 @@ VueLab.prototype.dessinerGrille = function (el, fmt, objets, ici = {}) {
       d.createDiv({ cls: 'labm-num', text: String(liste(n.fm.Number)[0] ?? place) });
       d.createDiv({ cls: 'labm-nom', text: n.nom });
       // The card keeps the last tube hovered, so the mouse can reach its gauge.
-      d.onmouseenter = () => remplirFiche(fiche, n, place, (v) => this.plugin?.ecrireNiveau(n.fichier, v));
+      d.onmouseenter = () => remplirFiche(fiche, n, place, (v) => this.plugin?.ecrireNiveau(n.fichier, v), () => this.plugin?.utiliserUn(n));
       d.title = `${place}${deduits.has(`${l},${c}`) ? ' (from its number)' : ''} · ${n.nom}${n.fm[P.stock] ? ` · ${liste(n.fm[P.stock]).join(', ')}` : ''}`;
       d.onclick = () => this.app.workspace.getLeaf('tab').openFile(n.fichier);
       this.glisser?.(d, { genre: 'objet', chemin: n.chemin, de: ici });
@@ -1475,6 +1645,29 @@ class ImportTableau extends Modal {
   }
 }
 
+// Check of the lab: each group lists its items; a click opens the note, the pin shows it on the map.
+class Verification extends Modal {
+  constructor(app, plugin) { super(app); this.plugin = plugin; }
+  onOpen() {
+    this.titleEl?.setText?.('Check the lab');
+    const pl = this.plugin, el = this.contentEl, { memePlace, memeReference } = incoherences(pl.notes().filter((n) => estObjet(n, pl.dossierModeles())));
+    for (const [titre, aide, groupes] of [['Same place', 'Two items written at the same place: one of them has moved, or its note is wrong.', memePlace],
+      ['Same Reference', 'The same product in two notes of one Type: entered twice, or a new batch that belongs in the first note.', memeReference]]) {
+      el.createEl('h4', { text: `${titre} (${groupes.length})` });
+      el.createDiv({ cls: 'labm-discret', text: groupes.length ? aide : 'Nothing found.' });
+      for (const { cle, notes } of groupes) {
+        const b = el.createDiv('labm-verif');
+        b.createDiv({ text: cle, cls: 'labm-pos' });
+        for (const n of notes) {
+          const li = b.createDiv();
+          li.createEl('a', { text: n.nom }).onclick = () => { this.close(); this.app.workspace.getLeaf('tab').openFile(n.fichier); };
+          if (liste(n.fm[P.box]).length) { const m = li.createEl('button', { cls: 'clickable-icon', attr: { 'aria-label': 'Show on the storage map' } }); setIcon?.(m, 'map-pin'); m.onclick = () => { this.close(); pl.montrerDansLaCarte(n); }; }
+        }
+      }
+    }
+  }
+}
+
 class ChoixListe extends FuzzySuggestModal {
   constructor(app, choix, titre) { super(app); this.choix = choix; this.setPlaceholder(titre); }
   getItems() { return this.choix; }
@@ -1487,6 +1680,46 @@ const lieuDe = (fm) => [P.storage, P.level, P.box, P.position].map((k) => liste(
 
 // ----- Lab home: tiles on top, Orders in the middle, the latest events below -----
 // Everything comes from Obsidian's memory (cache, file list, TFile.stat): no file is opened.
+// ----- Primer coverage map: the page made by the genome script, shown here, and the primers it lacks -----
+// The script writes a page (Primers_coverage.html) and a file of genome positions per sequence
+// (primers_hg38_cache.json). A primer whose sequence is not in that file is not on the map yet.
+const CARTE_AMORCES = 'lab-manager-primer-map';
+// Primer sequences of the notes, cleaned like the script does: no spaces, U → T, only ACGT, 15 nt or more.
+function sequencesAmorces(notes) {
+  const r = [];
+  for (const n of notes) for (const k of ['Forward sequence', 'Reverse sequence', 'Sequence']) {
+    const seq = String(liste(n.fm[k])[0] ?? '').replace(/\s/g, '').toUpperCase().replace(/U/g, 'T');
+    if (/^[ACGT]{15,}$/.test(seq)) r.push({ n, seq });
+  }
+  return r;
+}
+class VueCarteAmorces extends ItemView {
+  constructor(feuille, plugin) { super(feuille); this.plugin = plugin; }
+  getViewType() { return CARTE_AMORCES; }
+  getDisplayText() { return 'Primer coverage map'; }
+  getIcon() { return 'dna'; }
+  async onOpen() { await this.dessiner(); }
+  async dessiner() {
+    const el = this.contentEl, v = this.app.vault; el.empty(); el.addClass('labm-carte-amorces');
+    // Both files are found by name in Obsidian's file list; each is read once, when the map opens.
+    const page = v.getFiles().find((f) => f.name === 'Primers_coverage.html'), positions = v.getFiles().find((f) => f.name === 'primers_hg38_cache.json');
+    const tete = el.createDiv('labm-barre');
+    tete.createEl('button', { text: 'Reload' }).onclick = () => this.dessiner();
+    if (positions) {
+      let connues = {};
+      try { connues = JSON.parse(await v.cachedRead(positions)); } catch { /* unreadable: every primer counts as new */ }
+      const manquent = sequencesAmorces(this.plugin.notes().filter((n) => /primer/i.test(liste_(n.fm[P.type])))).filter((x) => !(x.seq in connues));
+      const noms = [...new Set(manquent.map((x) => x.n.nom))];
+      tete.createSpan({ cls: noms.length ? 'labm-alerte' : 'labm-discret', text: noms.length ? `${noms.length} primer note${noms.length > 1 ? 's' : ''} not on the map yet: run the map script, then Reload.` : 'Every primer sequence is on the map.' });
+      if (noms.length) { const d = el.createEl('details'); d.createEl('summary', { text: 'Which ones' }); for (const nom of noms.sort(ordreNaturel)) d.createDiv({ text: nom }); }
+    }
+    if (!page) return el.createDiv({ cls: 'labm-discret', text: 'No Primers_coverage.html in the vault: the map script has not been run yet.' });
+    tete.createSpan({ cls: 'labm-discret', text: `Map made on ${new Date(page.stat.mtime).toLocaleDateString()}` });
+    // The page keeps its own script (hover, pin, filter) in a sandboxed frame.
+    el.createEl('iframe', { cls: 'labm-carte-cadre', attr: { sandbox: 'allow-scripts', srcdoc: await v.cachedRead(page) } });
+  }
+}
+
 class VueAccueil extends ItemView {
   constructor(feuille, plugin) { super(feuille); this.plugin = plugin; }
   getViewType() { return ACCUEIL; }
@@ -1684,8 +1917,11 @@ class VueAccueil extends ItemView {
       c.onchange = () => pl.changerStatut([n], c.checked ? ENVOYEE : DEMANDEE);
       const a = tr.createEl('td').createEl('a', { text: String(n.fm.Product) }); a.onclick = () => this.app.workspace.getLeaf('tab').openFile(n.fichier);
       for (const v of [liste_(n.fm[O.vendeur]), liste_(n.fm.Reference), qteDe(n.fm), deuxDecimales(liste(n.fm.Price)[0]), deuxDecimales(totalDe(n.fm)), liste_(n.fm.authors) || liste_(n.fm[P.owner]) || '?']) tr.createEl('td', { text: String(v) });
-      const bc = tr.createEl('td').createEl('button', { cls: 'clickable-icon', attr: { 'aria-label': 'Copy this order' } }); setIcon?.(bc, 'copy');
+      const fin = tr.createEl('td');
+      const bc = fin.createEl('button', { cls: 'clickable-icon', attr: { 'aria-label': 'Copy this order' } }); setIcon?.(bc, 'copy');
       bc.onclick = () => exporter([n]);
+      // Sent: "Received" refills its item (or makes a new one), then asks where it is stored.
+      if (fait) fin.createEl('button', { text: 'Received' }).onclick = () => pl.recevoir(n);
     }
     // Grouped by type: the first of each type stays visible, its arrow shows the others.
     this.groupesOuverts ??= new Set();
@@ -1727,6 +1963,8 @@ class LabManager extends Plugin {
     this.api = { openForm: (def, options) => ouvrirFormulaire(this.app, def, options) };
     this.registerView(VUE, (f) => new VueLab(f, this));
     this.registerView(ACCUEIL, (f) => new VueAccueil(f, this));
+    this.registerView(CARTE_AMORCES, (f) => new VueCarteAmorces(f, this));
+    this.addCommand({ id: 'carte-amorces', name: 'Open primer coverage map', callback: async () => { const fe = this.app.workspace.getLeaf('tab'); await fe.setViewState({ type: CARTE_AMORCES, active: true }); this.app.workspace.revealLeaf(fe); } });
     for (const [nom, svg] of Object.entries(SVG_ICONES)) addIcon?.(nom, svg);
     this.addCommand({ id: 'accueil', name: 'Open Lab manager (home page)', callback: () => this.accueil() });
     this.addRibbonIcon('flask-conical', 'Open Lab manager', () => this.accueil()); // the home first; its "Storage map" tile opens the map
@@ -1738,6 +1976,12 @@ class LabManager extends Plugin {
       id: 'ranger', name: 'Store the active note (Storage, Level, Box, Position)',
       checkCallback: (verif) => { const f = this.app.workspace.getActiveFile(); if (!f || f.extension !== 'md') return false; if (!verif) this.ranger(f); return true; },
     });
+    this.addCommand({ id: 'etiquette', name: 'Print a label for the active note', checkCallback: (verif) => {
+      const f = this.app.workspace.getActiveFile(), fm = f && this.app.metadataCache.getFileCache(f)?.frontmatter; if (!fm) return false;
+      if (!verif) imprimer(`Label ${f.basename}`, [htmlEtiquettes([{ nom: f.basename, chemin: f.path, fm }], this.app.vault.getName(), aujourdhuiLocal())]);
+      return true;
+    } });
+    this.addCommand({ id: 'verifier', name: 'Check the lab (same place, same Reference)', callback: () => new Verification(this.app, this).open() });
     this.addCommand({ id: 'annuler', name: 'Undo the last change made by Lab manager', callback: () => this.annuler() });
     const surNote = (faire, archive) => (verif) => { const f = this.app.workspace.getActiveFile(); if (!f || f.extension !== 'md' || estArchive(f.path) !== archive) return false; if (!verif) faire(f); return true; };
     this.addCommand({ id: 'archiver', name: 'Archive the active note (used up or thrown away)', checkCallback: surNote((f) => this.archiver(f), false) });
@@ -1956,6 +2200,21 @@ class LabManager extends Plugin {
     for (const n of notes) ecrits.push(await this.modifier(n.fichier, (fm) => { fm[O.statut] = statut; }));
     this.retenir(`${notes.map((n) => n.fm.Product).join(', ')}: ${statut === ENVOYEE ? 'ordered' : 'back to the requests'}.`, ecrits);
   }
+  // A received order: its item (linked in its body) goes back to 100 %, else a new item is made from
+  // a template with the order's fields. Then the item is placed: on the map if it has a box, else Store.
+  async recevoir(commande) {
+    const liens = new Set((this.app.metadataCache.getFileCache(commande.fichier)?.links || []).map((l) => l.link));
+    const objet = this.notes().find((n) => liens.has(n.nom) && estObjet(n, this.dossierModeles()));
+    const recue = async () => this.retenir(`${commande.fm.Product}: received`, [await this.modifier(commande.fichier, (fm) => { fm[O.statut] = RECUE; })]);
+    if (objet) {
+      if (NIVEAU in objet.fm) this.retenir(`${objet.nom}: stock level 100 %`, [await this.modifier(objet.fichier, (fm) => { fm[NIVEAU] = 100; })]);
+      await recue();
+      return liste(objet.fm[P.box]).length ? this.montrerDansLaCarte(objet) : this.ranger(objet.fichier);
+    }
+    const ms = this.modeles();
+    if (!ms.length) return new Notice('Lab manager: no template with a Type property in the templates folder.');
+    new ChoixModele(this.app, ms, (m) => this.depuisModele(m, depuisCommande(commande.fm), async (f) => { await recue(); this.ranger(f); })).open();
+  }
   // A new order note in Orders/, prefilled from an item (n) or empty for a new reference.
   // The order template: chosen in the settings, else a template whose name contains "order";
   // its properties come from Obsidian's memory. No template: Vendor, Reference, Quantity, Price, Link.
@@ -2011,6 +2270,14 @@ class LabManager extends Plugin {
     this.retenir(`${f.basename} → ${[vers.s, vers.l, vers.b, vers.position].filter((x) => x && x !== '—').join(' › ')}`, [e]);
   }
 
+  // One tube used. The last one: the item is offered for the archive.
+  async utiliserUn(n) {
+    let reste = null;
+    const e = await this.modifier(n.fichier, (fm) => { const v = unDeMoins(fm[P.stock]); if (v) { fm[P.stock] = v; reste = v; } });
+    if (reste == null) return;
+    this.retenir(`${n.nom}: one used, ${liste(reste).join(', ')} left`, [e]);
+    if (liste(reste).some((x) => /^0\s/.test(x))) await this.archiver(n.fichier);
+  }
   async ecrireNiveau(fichier, v) {
     this.retenir(`${fichier.basename}: stock level ${v} %`, [await this.modifier(fichier, (fm) => { fm[NIVEAU] = v; })]);
   }
@@ -2164,13 +2431,14 @@ class LabManager extends Plugin {
     new ChoixModele(this.app, modeles, (m) => this.choisirRemplissage(m)).open();
   }
 
-  depuisModele(m) {
+  // prefill: values given in advance (a received order); apres(file): what follows the creation.
+  depuisModele(m, prefill = {}, apres = null) {
     const type = m.fm[P.type];
     if (type === TYPE_LOT) return this.nouveauLot();
     // Templates themselves carry the Type: leave them out of folders, numbers and suggestions.
     const notes = this.notes().filter((n) => !n.chemin.startsWith(`${m.fichier.parent.path}/`)), duType = notes.filter((n) => n.fm[P.type] === type);
     const champs = champsDuModele(m.fm).map((k) => ({ cle: k, libelle: k, liste: Array.isArray(m.fm[k]), requis: k === P.nom, type: k === 'Number' ? 'number' : k === NIVEAU ? 'slider' : 'text', suggestions: valeursConnues(duType.map((n) => n.fm), k).slice(0, 200) }));
-    const valeurs = { Number: 'Number' in m.fm ? String(prochainNumero(notes.map((n) => n.fm), type)) : '' };
+    const valeurs = { Number: 'Number' in m.fm ? String(prochainNumero(notes.map((n) => n.fm), type)) : '', ...Object.fromEntries(Object.entries(prefill).filter(([k, v]) => k in m.fm && v !== '')) };
     new Formulaire(this.app, definition(`New ${type}`, champs), valeurs, async (v) => {
       const nom = nomDeFichier(v[P.nom]);
       if (!nom) throw new Error('Name is required (it becomes the file name).');
@@ -2184,7 +2452,8 @@ class LabManager extends Plugin {
       const fin = this.app.metadataCache.getFileCache(m.fichier)?.frontmatterPosition?.end?.offset ?? 0;
       const f = await this.app.vault.create(chemin, `---\n${stringifyYaml(fm)}---${texte.slice(fin).replace(/^---/, '')}`);
       new Notice(`Created: ${f.path}`);
-      this.app.workspace.getLeaf('tab').openFile(f);
+      await this.app.workspace.getLeaf('tab').openFile(f);
+      await apres?.(f);
     }).open();
   }
 
@@ -2261,5 +2530,7 @@ module.exports.VueAccueil = VueAccueil; // for test.mjs
 module.exports.Formulaire = Formulaire;
 module.exports.TagsRecherche = TagsRecherche;
 module.exports.ImportTableau = ImportTableau;
+module.exports.Verification = Verification;
+module.exports.VueCarteAmorces = VueCarteAmorces;
 module.exports.definition = definition;
-module.exports.logique = { lireCsv, lireXlsx, texteDeFichier, nombreExcel, correspondanceAuto, lireJournal, fusionnerJournaux, nomUtilisateur, changementsFm, fusionner, texteJournal, moisJournal, lieuDe, dossiersDeBase, basesAffichees, svgDeFichier, ordonner, placerTuile, exportDepuisFormat, exportSimple, champsCommande, D, iconeDeBase, O, estObjet, aRacheter, recents, noteDeCommande, differences, estArchive, cheminArchive, cheminRestaure, cheminLibre, jourDe, peremption, deplacerType, placerSurPlan, tubesDe, deplacerZone, P, liste, tagsDe, rangement, ajouterVides, filtrer, valeursConnues, nomDeFichier, nomDuLot, champsDuModele, objetDepuisModele, prochainNumero, dossierDuType, importsPour, proprietesAffichees, niveauDe, deplacementObjet, deplacementBoite, renommage, appliquer, lieuxTrouves, disposition, placerMeuble, changerZone, lireFormat, formatDeBoite, contenantDe, CONTENANTS, caseDe, nomDePlace, TYPES_MEUBLE, typeParDefaut, planDuMeuble };
+module.exports.logique = { sequencesAmorces, htmlEtiquettes, lienObsidian, qrModules, qrSvg, depuisCommande, htmlBoite, grilleDeBoite, incoherences, unDeMoins, lireCsv, lireXlsx, texteDeFichier, nombreExcel, correspondanceAuto, lireJournal, fusionnerJournaux, nomUtilisateur, changementsFm, fusionner, texteJournal, moisJournal, lieuDe, dossiersDeBase, basesAffichees, svgDeFichier, ordonner, placerTuile, exportDepuisFormat, exportSimple, champsCommande, D, iconeDeBase, O, estObjet, aRacheter, recents, noteDeCommande, differences, estArchive, cheminArchive, cheminRestaure, cheminLibre, jourDe, peremption, deplacerType, placerSurPlan, tubesDe, deplacerZone, P, liste, tagsDe, rangement, ajouterVides, filtrer, valeursConnues, nomDeFichier, nomDuLot, champsDuModele, objetDepuisModele, prochainNumero, dossierDuType, importsPour, proprietesAffichees, niveauDe, deplacementObjet, deplacementBoite, renommage, appliquer, lieuxTrouves, disposition, placerMeuble, changerZone, lireFormat, formatDeBoite, contenantDe, CONTENANTS, caseDe, nomDePlace, TYPES_MEUBLE, typeParDefaut, planDuMeuble };
