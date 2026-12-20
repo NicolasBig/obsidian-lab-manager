@@ -260,6 +260,23 @@ function changementsFm(avant = {}, apres = {}) {
   return [...new Set([...Object.keys(avant), ...Object.keys(apres)])].filter((k) => !pareil(avant[k], apres[k]))
     .map((k) => (!(k in apres) ? `${k} removed` : !(k in avant) || avant[k] == null ? `${k}: ${court(apres[k])}` : `${k}: ${court(avant[k])} → ${court(apres[k])}`));
 }
+// ----- Shared vault: conflicts -----
+// The YAML between the --- lines at the top of a note, or null.
+const enteteYaml = (texte) => /^---\r?\n([\s\S]*?)\r?\n---/.exec(texte || '')?.[1] ?? null;
+// A date to the second, in local time: 2026-12-20 14:32:07.
+function dateSeconde(ms) {
+  const d = new Date(ms), p = (x) => String(x).padStart(2, '0');
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}`;
+}
+// The rows of the conflict window: each property a colleague changed (seen ≠ disk) or that this
+// write changes (disk ≠ mine). conflit: both at once.
+function lignesConflit(vu, disque, mien) {
+  const val = (v) => (v == null || v === '' ? '—' : court(v));
+  return [...new Set([...Object.keys(vu), ...Object.keys(disque), ...Object.keys(mien)])]
+    .filter((k) => !pareil(vu[k], disque[k]) || !pareil(disque[k], mien[k]))
+    .map((k) => ({ cle: k, vu: val(vu[k]), disque: val(disque[k]), mien: val(mien[k]), conflit: !pareil(vu[k], disque[k]) && !pareil(disque[k], mien[k]) }));
+}
+
 // Puts one event in the waiting batch. e: { action, chemin, ancien?, avant?, apres?, dossier? }
 // The same note written several times in one batch is one line: first "before", last "after".
 function fusionner(tampon, e) {
@@ -290,6 +307,7 @@ function detailJournal(e) {
   const dossierDe = (c) => c.split('/').slice(0, -1).join('/') || '/';
   if (e.action === 'moved') return `from ${dossierDe(e.ancien)}`;
   if (e.action === 'renamed') return `was "${e.ancien.split('/').pop().replace(/\.md$/, '')}"`;
+  if (e.action === 'overwrote') { const c = changementsFm(e.avant, e.apres); return `the version saved on ${e.version}${c.length ? ` (${c.join('; ')})` : ''}`; }
   if (e.action !== 'modified') return '';
   const c = e.avant && e.apres ? changementsFm(e.avant, e.apres) : [];
   return c.length ? c.join('; ') : 'text edited';
@@ -1646,6 +1664,35 @@ class ImportTableau extends Modal {
 }
 
 // Check of the lab: each group lists its items; a click opens the note, the pin shows it on the map.
+// The notes a colleague saved after this Obsidian read them: what they changed and what this write
+// changes, one box per note. Ticked = write over their version. fin(Set of paths) or fin(null).
+class Conflits extends Modal {
+  constructor(app, conflits, fin) { super(app); this.conflits = conflits; this.fin = fin; this.choix = null; }
+  onOpen() {
+    const el = this.contentEl, n = this.conflits.length, coches = new Map();
+    el.addClass('labm-conflits');
+    el.createEl('h3', { text: n === 1 ? 'This note was changed by someone else' : `${n} notes were changed by someone else` });
+    el.createEl('p', { cls: 'labm-discret', text: 'They were saved after this Obsidian last read them. A ticked note gets your change over that version, and your name in authors; the others keep the version on the disk.' });
+    for (const k of this.conflits) {
+      const bloc = el.createDiv('labm-conflit'), tete = bloc.createEl('label');
+      const c = tete.createEl('input', { attr: { type: 'checkbox' } }); c.checked = true; coches.set(k.fichier.path, c);
+      tete.createEl('b', { text: ` ${k.fichier.basename}` });
+      tete.createSpan({ cls: 'labm-discret', text: ` · saved on ${dateSeconde(k.mtime)}${k.disque.authors ? ` · authors: ${court(k.disque.authors)}` : ''}` });
+      const t = bloc.createEl('table'), h = t.createEl('tr');
+      for (const x of ['Property', 'You saw', 'On the disk now', 'After your change']) h.createEl('th', { text: x });
+      for (const l of lignesConflit(k.vu, k.disque, k.mien)) {
+        const tr = t.createEl('tr', l.conflit ? { cls: 'labm-conflit-ligne' } : {});
+        for (const v of [l.cle, l.vu, l.disque, l.mien]) tr.createEl('td', { text: v });
+      }
+    }
+    const pied = el.createDiv('modal-button-container');
+    if (n > 1) pied.createEl('button', { text: 'Tick all / none' }).onclick = () => { const tout = [...coches.values()].every((c) => c.checked); for (const c of coches.values()) c.checked = !tout; };
+    pied.createEl('button', { text: 'Cancel' }).onclick = () => this.close();
+    pied.createEl('button', { cls: 'mod-cta', text: 'Write the ticked notes' }).onclick = () => { this.choix = new Set([...coches].filter(([, c]) => c.checked).map(([p]) => p)); this.close(); };
+  }
+  onClose() { this.contentEl.empty(); this.fin(this.choix); }
+}
+
 class Verification extends Modal {
   constructor(app, plugin) { super(app); this.plugin = plugin; }
   onOpen() {
@@ -2103,7 +2150,7 @@ class LabManager extends Plugin {
     const d = this.reglages.journal;
     if (!tampon.length || !d) return;
     const quand = new Date(), a = this.app.vault.adapter, chemin = normalizePath(`${d}/${moisJournal(quand)}.md`);
-    const qui = nomUtilisateur(this.app.vault.configDir, (() => { try { return require('os').userInfo().username; } catch { return ''; } })());
+    const qui = this.qui();
     try {
       if (!(await a.exists(d))) await a.mkdir(d);
       // ponytail: append adds at the end of the file without reading it, so two colleagues writing
@@ -2116,10 +2163,48 @@ class LabManager extends Plugin {
   // ----- Undo -----
   // Every write goes through modifier(): it keeps the old value of each property that changed.
   // retenir() stacks one action (a move, a box, a rename) and shows a notice with an Undo button.
-  async modifier(fichier, changer) {
+  async modifier(fichier, changer) { return (await this.modifierPlusieurs([[fichier, changer]]))[0]; }
+  async ecrireFm(fichier, changer) {
     let retour = {};
     await this.app.fileManager.processFrontMatter(fichier, (fm) => { const avant = structuredClone(fm); changer(fm); retour = differences(avant, fm); });
     return { chemin: fichier.path, retour };
+  }
+  qui() { return nomUtilisateur(this.app.vault.configDir, (() => { try { return require('os').userInfo().username; } catch { return ''; } })()); }
+
+  // ----- Shared vault: a colleague saved the note after this Obsidian last read it -----
+  // On an SMB share Obsidian hears of other people's saves late. Before writing, the file's time on
+  // the disk is compared with the one Obsidian knows; only the notes about to be written are read.
+  async changeesSurLeDisque(fichiers) {
+    const a = this.app.vault.adapter, r = [];
+    for (const f of fichiers) {
+      let st; try { st = await a.stat(f.path); } catch { continue; }
+      if (!st?.mtime || !f.stat?.mtime || st.mtime <= f.stat.mtime + 2000) continue; // ponytail: 2 s, SMB rounds file times
+      let disque; try { const y = enteteYaml(await a.read(f.path)); disque = y ? parseYaml(y) || {} : {}; } catch { continue; }
+      const vu = this.app.metadataCache.getFileCache(f)?.frontmatter || {};
+      if (Object.keys(differences(vu, disque)).length) r.push({ fichier: f, vu, disque, mtime: st.mtime });
+    }
+    return r;
+  }
+  // liste: [[fichier, changer], …]. Changed notes are shown in one window: the ticked ones get this
+  // change over the colleague's version, with this person in authors and a line in the log.
+  async modifierPlusieurs(liste) {
+    const conflits = await this.changeesSurLeDisque(liste.map(([f]) => f));
+    let gardees = new Set();
+    if (conflits.length) {
+      for (const k of conflits) { k.mien = structuredClone(k.disque); liste.find(([f]) => f === k.fichier)[1](k.mien); }
+      const choix = await new Promise((fin) => new Conflits(this.app, conflits, fin).open());
+      gardees = new Set(conflits.map((k) => k.fichier.path).filter((c) => !choix?.has(c)));
+      if (gardees.size) new Notice(`Not written, the version on the disk is kept: ${conflits.filter((k) => gardees.has(k.fichier.path)).map((k) => k.fichier.basename).join(', ')}.`, 8000);
+    }
+    const qui = this.qui(), r = [];
+    for (const [f, changer] of liste) {
+      if (gardees.has(f.path)) { r.push({ chemin: f.path, retour: {} }); continue; }
+      const k = conflits.find((x) => x.fichier === f);
+      if (!k) { r.push(await this.ecrireFm(f, changer)); continue; }
+      r.push(await this.ecrireFm(f, (fm) => { changer(fm); fm.authors = Array.isArray(fm.authors) || fm.authors == null ? [qui] : qui; }));
+      this.noter({ action: 'overwrote', chemin: f.path, version: dateSeconde(k.mtime), avant: k.vu, apres: k.disque });
+    }
+    return r;
   }
   retenir(texte, ecrits) {
     ecrits = ecrits.filter((e) => Object.keys(e.retour).length);
@@ -2196,8 +2281,7 @@ class LabManager extends Plugin {
   }
   // The box in front of an order: Sent when ticked, Requested again when unticked (with Undo).
   async changerStatut(notes, statut) {
-    const ecrits = [];
-    for (const n of notes) ecrits.push(await this.modifier(n.fichier, (fm) => { fm[O.statut] = statut; }));
+    const ecrits = await this.modifierPlusieurs(notes.map((n) => [n.fichier, (fm) => { fm[O.statut] = statut; }]));
     this.retenir(`${notes.map((n) => n.fm.Product).join(', ')}: ${statut === ENVOYEE ? 'ordered' : 'back to the requests'}.`, ecrits);
   }
   // A received order: its item (linked in its body) goes back to 100 %, else a new item is made from
@@ -2274,7 +2358,7 @@ class LabManager extends Plugin {
   async utiliserUn(n) {
     let reste = null;
     const e = await this.modifier(n.fichier, (fm) => { const v = unDeMoins(fm[P.stock]); if (v) { fm[P.stock] = v; reste = v; } });
-    if (reste == null) return;
+    if (reste == null || !Object.keys(e.retour).length) return; // nothing left to count, or the colleague's version was kept
     this.retenir(`${n.nom}: one used, ${liste(reste).join(', ')} left`, [e]);
     if (liste(reste).some((x) => /^0\s/.test(x))) await this.archiver(n.fichier);
   }
@@ -2286,8 +2370,7 @@ class LabManager extends Plugin {
   async renommerMeuble(ancien, nouveau) {
     const cibles = this.notes().filter((n) => liste(n.fm[P.storage]).includes(ancien));
     if (cibles.length && !window.confirm(`Rename ${ancien} to ${nouveau}? ${cibles.length} note${cibles.length > 1 ? 's' : ''} will be changed.`)) return false;
-    const ecrits = [];
-    for (const n of cibles) ecrits.push(await this.modifier(n.fichier, (fm) => { fm[P.storage] = renommage(fm[P.storage], ancien, nouveau); }));
+    const ecrits = await this.modifierPlusieurs(cibles.map((n) => [n.fichier, (fm) => { fm[P.storage] = renommage(fm[P.storage], ancien, nouveau); }]));
     this.retenir(`${ancien} renamed to ${nouveau} (${cibles.length} notes).`, ecrits); // Undo puts the notes back, not the unit's settings
     return true;
   }
@@ -2300,11 +2383,8 @@ class LabManager extends Plugin {
     if (vide) { Object.assign(vide, { s: vers.s, l: vers.l }); await this.saveData(r); }
     if (!n) return;
     if (!window.confirm(`Move ${de.b} (${n} item${n > 1 ? 's' : ''}) from ${de.s} › ${de.l} to ${vers.s} › ${vers.l}? ${n} note${n > 1 ? 's' : ''} will be changed.`)) return;
-    const ecrits = [];
-    for (const chemin of de.chemins) {
-      const f = this.app.vault.getAbstractFileByPath(chemin);
-      if (f) ecrits.push(await this.modifier(f, (fm) => appliquer(fm, deplacementBoite(vers))));
-    }
+    const fichiers = de.chemins.map((c) => this.app.vault.getAbstractFileByPath(c)).filter(Boolean);
+    const ecrits = await this.modifierPlusieurs(fichiers.map((f) => [f, (fm) => appliquer(fm, deplacementBoite(vers))]));
     this.retenir(`${de.b} moved to ${vers.s} › ${vers.l} (${n} notes).`, ecrits);
   }
 
@@ -2530,7 +2610,8 @@ module.exports.VueAccueil = VueAccueil; // for test.mjs
 module.exports.Formulaire = Formulaire;
 module.exports.TagsRecherche = TagsRecherche;
 module.exports.ImportTableau = ImportTableau;
+module.exports.Conflits = Conflits;
 module.exports.Verification = Verification;
 module.exports.VueCarteAmorces = VueCarteAmorces;
 module.exports.definition = definition;
-module.exports.logique = { sequencesAmorces, htmlEtiquettes, lienObsidian, qrModules, qrSvg, depuisCommande, htmlBoite, grilleDeBoite, incoherences, unDeMoins, lireCsv, lireXlsx, texteDeFichier, nombreExcel, correspondanceAuto, lireJournal, fusionnerJournaux, nomUtilisateur, changementsFm, fusionner, texteJournal, moisJournal, lieuDe, dossiersDeBase, basesAffichees, svgDeFichier, ordonner, placerTuile, exportDepuisFormat, exportSimple, champsCommande, D, iconeDeBase, O, estObjet, aRacheter, recents, noteDeCommande, differences, estArchive, cheminArchive, cheminRestaure, cheminLibre, jourDe, peremption, deplacerType, placerSurPlan, tubesDe, deplacerZone, P, liste, tagsDe, rangement, ajouterVides, filtrer, valeursConnues, nomDeFichier, nomDuLot, champsDuModele, objetDepuisModele, prochainNumero, dossierDuType, importsPour, proprietesAffichees, niveauDe, deplacementObjet, deplacementBoite, renommage, appliquer, lieuxTrouves, disposition, placerMeuble, changerZone, lireFormat, formatDeBoite, contenantDe, CONTENANTS, caseDe, nomDePlace, TYPES_MEUBLE, typeParDefaut, planDuMeuble };
+module.exports.logique = { enteteYaml, dateSeconde, lignesConflit, detailJournal, sequencesAmorces, htmlEtiquettes, lienObsidian, qrModules, qrSvg, depuisCommande, htmlBoite, grilleDeBoite, incoherences, unDeMoins, lireCsv, lireXlsx, texteDeFichier, nombreExcel, correspondanceAuto, lireJournal, fusionnerJournaux, nomUtilisateur, changementsFm, fusionner, texteJournal, moisJournal, lieuDe, dossiersDeBase, basesAffichees, svgDeFichier, ordonner, placerTuile, exportDepuisFormat, exportSimple, champsCommande, D, iconeDeBase, O, estObjet, aRacheter, recents, noteDeCommande, differences, estArchive, cheminArchive, cheminRestaure, cheminLibre, jourDe, peremption, deplacerType, placerSurPlan, tubesDe, deplacerZone, P, liste, tagsDe, rangement, ajouterVides, filtrer, valeursConnues, nomDeFichier, nomDuLot, champsDuModele, objetDepuisModele, prochainNumero, dossierDuType, importsPour, proprietesAffichees, niveauDe, deplacementObjet, deplacementBoite, renommage, appliquer, lieuxTrouves, disposition, placerMeuble, changerZone, lireFormat, formatDeBoite, contenantDe, CONTENANTS, caseDe, nomDePlace, TYPES_MEUBLE, typeParDefaut, planDuMeuble };

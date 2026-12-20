@@ -75,6 +75,14 @@ A format note is written as a Markdown table. Each line is a row, `|` separates 
 | `:date` | `26/11/2026` |
 | `:yesno` | `Yes` or `No` from true or false |
 
+## Shared vault
+
+Lab manager is made for a vault on a network share (SMB) used by several people, each with their own configuration folder (`.obsidian-Jane`). Obsidian often hears late of what others save on such a share, so before writing a note the plugin compares its time on the disk with the one Obsidian knows. Only the notes about to be written are read.
+
+When a colleague saved a note in between, a window lists the changed notes, each with the time it was saved (to the second) and a table of properties: what you saw, what is on the disk now, and what your change will give. Properties changed on both sides are in orange. Each note has a box. A ticked note gets your change over the colleague's version (only the properties you change; theirs stay), your name in `authors`, and an "overwrote" line in the activity log that says what the colleague had changed. An unticked note, or Cancel, keeps the version on the disk. Moving a box, renaming a storage unit or ticking several orders gives a single window.
+
+To see others' new and changed notes sooner, a plugin that rescans the share, such as Shared Drive Refresh, can be used alongside.
+
 ## Activity log
 
 Each creation, change, move, rename or deletion made from your Obsidian is written to a note per month in the activity log folder, tagged `lab-memory`. A line gives the date, the time, who, a link to the note and what changed, such as `Position: I5 → I6`. The name comes from the configuration folder (`.obsidian-Jane` gives Jane), else from the computer's user. Notes changed together make one entry with the notes listed below it.

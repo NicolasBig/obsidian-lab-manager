@@ -357,3 +357,7 @@
 .labm-utiliser { margin-top: .4em; }
 .labm-verif { margin: .4em 0 .8em; padding-left: .6em; border-left: 2px solid var(--background-modifier-border); }
 .labm-verif button { vertical-align: middle; }
+.labm-conflit { margin: .6em 0 1em; }
+.labm-conflit table { width: 100%; margin-top: .3em; font-size: var(--font-ui-small); border-collapse: collapse; }
+.labm-conflit th, .labm-conflit td { text-align: left; padding: .15em .5em; border-bottom: 1px solid var(--background-modifier-border); }
+.labm-conflit-ligne td { color: var(--color-orange); font-weight: 600; }
