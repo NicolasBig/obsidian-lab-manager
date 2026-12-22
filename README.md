@@ -113,4 +113,4 @@ Change `version` in `manifest.json`, commit, then create a GitHub release whose 
 
 ## License
 
-[MITNC-1.0](LICENSE) (MIT + NO CLAUDE License): free for everyone except Anthropic, PBC. Source-available, not an OSI open source license. Some ideas come from [Xook](https://github.com/HIUWAHWONG/Xook) (MIT, © 2026 Xiaohua Huang). The code was rewritten, not copied.
+MIT. Some ideas come from [Xook](https://github.com/HIUWAHWONG/Xook) (MIT, © 2026 Xiaohua Huang). The code was rewritten, not copied.
